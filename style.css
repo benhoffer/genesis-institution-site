@@ -101,3 +101,8 @@ h3 { font-family: var(--serif); font-weight: 700; font-size: 26px; line-height: 
 .footer-nav a:hover { color: var(--sage); }
 .site-footer .fine { color: rgba(255,255,255,.55); }
 .copyright { text-align: center; font-family: var(--sans); font-size: 12px; color: rgba(255,255,255,.4); margin-top: 40px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.1); }
+
+.subscribe { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.subscribe input[type=email] { flex: 1 1 240px; min-width: 0; padding: 12px 14px; font: inherit; font-family: var(--sans); font-size: 16px; border: 1px solid var(--navy); border-radius: 3px; }
+.subscribe button { cursor: pointer; border: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
