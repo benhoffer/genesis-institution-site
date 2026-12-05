@@ -44,12 +44,12 @@ em { font-style: italic; }
 h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(44px, 8vw, 104px); line-height: 1.02; letter-spacing: -.01em; }
 
 /* Feature band: hand-cut rings, mission line, recent activity */
-.feature { --rings-clear: 380px; position: relative; background: var(--ink); overflow: hidden; }
-.feature-rings { position: absolute; left: 0; top: 0; height: 100%; width: auto; }
+.feature { position: relative; background: var(--ink); overflow: hidden; }
+/* One hand-cut log centered on the divider: its pith sits on the page's center line, under the logo. */
+.feature-rings { position: absolute; left: 50%; top: 50%; width: 1240px; height: 1240px; transform: translate(-50%, -50%); opacity: .36; pointer-events: none; }
 /* Two halves around a centered spine: the mission line sets right against it, the study reads from it. */
 .feature-inner { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding-top: 80px; padding-bottom: 80px; }
-.feature-statement { container-type: inline-size; padding: 0 56px 0 var(--rings-clear); }
-@media (max-width: 1400px) { .feature { --rings-clear: 200px; } .feature-rings { transform: translateX(-35%); } }
+.feature-statement { container-type: inline-size; padding: 0 56px 0 clamp(32px, 8vw, 160px); }
 .feature-eyebrow { font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-bottom: 18px; }
 /* Sized to its column: the widest line ("world is governed.") is ~6.2em wide, so 15.8cqi fills it. */
 .feature-line { width: fit-content; margin-left: auto; text-align: right; font-family: var(--display); font-style: italic; font-weight: 400; color: var(--cream); font-size: clamp(36px, 4.6vw, 84px); font-size: clamp(34px, 15.8cqi, 92px); line-height: 1.04; letter-spacing: -.01em; }
@@ -129,7 +129,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .feature-inner { grid-template-columns: 1fr; gap: 40px; padding: 48px 24px 56px; }
   .feature-statement { padding: 0; }
   .feature-line { margin: 0; text-align: left; }
-  .feature-rings { opacity: .45; transform: none; }
+  .feature-rings { width: 900px; height: 900px; opacity: .3; }
   .feature-study { padding: 6px 0 6px 22px; }
   .feature-study h2 { font-size: 36px; }
   .duo-support, .duo-briefings { padding: 28px; }
