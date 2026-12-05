@@ -31,8 +31,7 @@ em { font-style: italic; }
 .masthead-stump { position: relative; display: block; width: .9em; height: calc(.9em * 224 / 480); }
 .masthead-stump::before { content: ""; position: absolute; inset: 0; background: currentColor; -webkit-mask: url(rings-stump.png) center bottom / contain no-repeat; mask: url(rings-stump.png) center bottom / contain no-repeat; }
 .masthead-stump::after { content: ""; position: absolute; left: -.14em; right: -.14em; bottom: 0; height: 1px; background: currentColor; }
-.masthead-sub { font-family: var(--serif); font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-top: 10px; font-weight: 500; }
-.masthead-sub-2 { margin-top: 6px; font-size: 11px; letter-spacing: .24em; }
+.masthead-sub { font-family: var(--serif); font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-top: 12px; font-weight: 500; text-wrap: balance; }
 
 /* Top bar */
 .topbar { border-bottom: 1px solid var(--rule); background: var(--paper); position: sticky; top: 0; z-index: 10; }
