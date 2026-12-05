@@ -45,8 +45,8 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 
 /* Feature band: hand-cut rings, mission line, recent activity */
 .feature { position: relative; background: var(--ink); overflow: hidden; }
-/* One hand-cut log centered on the divider: its pith sits on the page's center line, under the logo. */
-.feature-rings { position: absolute; left: 50%; top: 50%; width: 1240px; height: 1240px; transform: translate(-50%, -50%); opacity: .36; pointer-events: none; }
+/* One hand-cut log centered on the divider (pith on the page's center line, under the logo), large enough that its rings reach both edges. */
+.feature-rings { position: absolute; left: 50%; top: 50%; width: max(2400px, 125vw); height: max(2400px, 125vw); transform: translate(-50%, -50%); opacity: .17; pointer-events: none; }
 /* Two halves around a centered spine: the mission line sets right against it, the study reads from it. */
 .feature-inner { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding-top: 80px; padding-bottom: 80px; }
 .feature-statement { container-type: inline-size; padding: 0 56px 0 clamp(32px, 8vw, 160px); }
@@ -129,7 +129,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .feature-inner { grid-template-columns: 1fr; gap: 40px; padding: 48px 24px 56px; }
   .feature-statement { padding: 0; }
   .feature-line { margin: 0; text-align: left; }
-  .feature-rings { width: 900px; height: 900px; opacity: .3; }
+  .feature-rings { width: 1700px; height: 1700px; opacity: .16; }
   .feature-study { padding: 6px 0 6px 22px; }
   .feature-study h2 { font-size: 36px; }
   .duo-support, .duo-briefings { padding: 28px; }
