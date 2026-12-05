@@ -15,7 +15,7 @@
   --sans: "Inter", system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+html { scroll-behavior: smooth; scroll-padding-top: 136px; }
 body { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: 18px; line-height: 1.55; }
 a { color: inherit; }
 .wrap { max-width: 1180px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
@@ -30,6 +30,13 @@ em { font-style: italic; }
 .masthead-name { font-family: var(--display); font-style: italic; font-size: clamp(36px, 7vw, 72px); line-height: 1.1; display: inline-flex; align-items: center; gap: .22em; white-space: nowrap; transform-origin: center; will-change: transform; }
 .masthead-ring { display: block; width: .66em; height: calc(.66em * 420 / 480); background: currentColor; -webkit-mask: url(rings-mark-heavy.png) center / contain no-repeat; mask: url(rings-mark-heavy.png) center / contain no-repeat; }
 .masthead-sub { font-family: var(--serif); font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-top: 12px; font-weight: 500; text-wrap: balance; }
+
+/* Menu under the feature band; docks beneath the slim masthead (64px) when scrolled to */
+.subnav { position: sticky; top: 64px; z-index: 15; background: var(--paper); border-bottom: 1px solid var(--rule); }
+.subnav-inner { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 26px; padding-top: 12px; padding-bottom: 12px; }
+.subnav a { font-family: var(--sans); font-size: 14px; font-weight: 500; text-decoration: none; }
+.subnav a:hover { text-decoration: underline; }
+.subnav .subnav-support { background: var(--ink); color: var(--paper); padding: 8px 16px; }
 
 /* Hero */
 .hero { padding-top: 56px; padding-bottom: 56px; }
@@ -113,4 +120,5 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .feature-card { max-width: none; padding: 28px; }
   .duo-support, .duo-briefings { padding: 28px; }
   .meta-row { justify-content: flex-start; }
+  .subnav-inner { gap: 16px; }
 }
