@@ -46,16 +46,17 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 /* Feature band: hand-cut rings, mission line, recent activity */
 .feature { --rings-clear: 380px; position: relative; background: var(--ink); overflow: hidden; }
 .feature-rings { position: absolute; left: 0; top: 0; height: 100%; width: auto; }
-.feature-inner { position: relative; max-width: 1480px; margin: 0 auto; padding: 80px 32px 80px max(32px, calc(var(--rings-clear) - (100vw - 1480px) / 2)); display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 64px; align-items: center; }
-.feature-statement { justify-self: stretch; container-type: inline-size; }
+/* Two halves around a centered spine: the mission line sets right against it, the study reads from it. */
+.feature-inner { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding-top: 80px; padding-bottom: 80px; }
+.feature-statement { container-type: inline-size; padding: 0 56px 0 var(--rings-clear); }
 @media (max-width: 1400px) { .feature { --rings-clear: 200px; } .feature-rings { transform: translateX(-35%); } }
 .feature-eyebrow { font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-bottom: 18px; }
 /* Sized to its column: the widest line ("world is governed.") is ~6.2em wide, so 15.8cqi fills it. */
-.feature-line { width: fit-content; margin: 0 auto; font-family: var(--display); font-style: italic; font-weight: 400; color: var(--cream); font-size: clamp(36px, 4.6vw, 84px); font-size: clamp(34px, 15.8cqi, 108px); line-height: 1.02; letter-spacing: -.01em; }
+.feature-line { width: fit-content; margin-left: auto; text-align: right; font-family: var(--display); font-style: italic; font-weight: 400; color: var(--cream); font-size: clamp(36px, 4.6vw, 84px); font-size: clamp(34px, 15.8cqi, 92px); line-height: 1.04; letter-spacing: -.01em; }
 .feature-line span { display: block; white-space: nowrap; }
-.feature-study { border-left: 1px solid rgba(236, 228, 210, .28); padding: 6px 0 6px 40px; color: var(--cream); }
+.feature-study { max-width: 536px; border-left: 1px solid rgba(236, 228, 210, .28); padding: 6px 32px 6px 56px; color: var(--cream); }
 .feature-study .feature-eyebrow { margin-bottom: 0; }
-.feature-study h2 { font-family: var(--display); font-weight: 400; font-size: 38px; line-height: 1.12; margin: 12px 0 16px; }
+.feature-study h2 { font-family: var(--display); font-weight: 400; font-size: 42px; line-height: 1.12; margin: 12px 0 16px; }
 .feature-body { font-size: 16.5px; line-height: 1.6; color: #c9b79b; margin-bottom: 18px; }
 .feature-dates { display: flex; flex-wrap: wrap; gap: 6px 22px; font-family: var(--display); font-style: italic; font-size: 17px; margin-bottom: 26px; }
 
@@ -126,9 +127,11 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .trio { grid-template-columns: 1fr; }
   .ledger li { grid-template-columns: 1fr; gap: 4px; }
   .feature-inner { grid-template-columns: 1fr; gap: 40px; padding: 48px 24px 56px; }
-  .feature-line { margin: 0; }
+  .feature-statement { padding: 0; }
+  .feature-line { margin: 0; text-align: left; }
   .feature-rings { opacity: .45; transform: none; }
-  .feature-study { padding-left: 22px; }
+  .feature-study { padding: 6px 0 6px 22px; }
+  .feature-study h2 { font-size: 36px; }
   .duo-support, .duo-briefings { padding: 28px; }
   .meta-row { justify-content: flex-start; }
   .subnav-inner { gap: 16px; }
