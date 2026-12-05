@@ -46,7 +46,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 /* Feature band: hand-cut rings, mission line, recent activity */
 .feature { position: relative; background: var(--ink); overflow: hidden; }
 /* One hand-cut log centered on the divider (pith on the page's center line, under the logo), large enough that its rings reach both edges. */
-.feature-rings { position: absolute; left: 50%; top: 50%; width: max(2400px, 125vw); height: max(2400px, 125vw); transform: translate(-50%, -50%); opacity: .17; pointer-events: none; }
+.feature-rings { position: absolute; left: calc(50% + .5px); top: 50%; width: max(2400px, 125vw); height: max(2400px, 125vw); transform: translate(-50%, -50%); opacity: .17; pointer-events: none; }
 /* Two halves around a centered spine: the mission line sets right against it, the study reads from it. */
 .feature-inner { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding-top: 80px; padding-bottom: 80px; }
 .feature-statement { container-type: inline-size; padding: 0 56px 0 clamp(32px, 8vw, 160px); }
