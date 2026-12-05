@@ -37,6 +37,7 @@ em { font-style: italic; }
 .brand-mark { width: 34px; height: 34px; color: var(--ink); }
 .brand-the { display: block; font-family: var(--display); font-size: 11px; line-height: 1; }
 .brand-name { display: block; font-family: var(--display); font-style: italic; font-size: 21px; line-height: 1.1; }
+.brand-place { font-family: var(--serif); font-style: normal; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-soft); margin-left: 6px; }
 .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 22px; }
 .nav-links a { font-family: var(--sans); font-size: 14px; font-weight: 500; text-decoration: none; }
 .nav-links a:hover { text-decoration: underline; }
