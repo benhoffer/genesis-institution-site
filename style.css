@@ -31,6 +31,14 @@ em { font-style: italic; }
 .masthead-ring { display: block; width: .66em; height: calc(.66em * 420 / 480); background: currentColor; -webkit-mask: url(rings-mark-heavy.png) center / contain no-repeat; mask: url(rings-mark-heavy.png) center / contain no-repeat; }
 .masthead-sub { font-family: var(--serif); font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-top: 12px; font-weight: 500; text-wrap: balance; }
 
+/* Scroll-driven shrink (compositor, in step with scrolling). The script sets the four custom properties. */
+@keyframes masthead-shrink { from { transform: none; } to { transform: translateY(var(--shift-end, 0px)) scale(var(--scale-end, 1)); } }
+@keyframes masthead-fade { to { opacity: 0; } }
+@supports (animation-timeline: scroll()) {
+  .masthead.is-scroll-driven .masthead-name { animation: masthead-shrink linear both; animation-timeline: scroll(root block); animation-range: 0 var(--shrink-range, 120px); }
+  .masthead.is-scroll-driven .masthead-sub { animation: masthead-fade linear both; animation-timeline: scroll(root block); animation-range: 0 var(--fade-range, 66px); }
+}
+
 /* Menu under the feature band; docks beneath the slim masthead (64px) when scrolled to */
 .subnav { position: sticky; top: 64px; z-index: 15; background: var(--paper); border-bottom: 1px solid var(--rule); }
 .subnav-inner { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 26px; padding-top: 12px; padding-bottom: 12px; }
