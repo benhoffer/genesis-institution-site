@@ -29,8 +29,8 @@ em { font-style: italic; }
 .masthead-mark { width: 64px; height: 64px; color: var(--cream); margin-bottom: 14px; }
 .masthead-the { font-family: var(--display); font-size: 22px; line-height: 1; }
 .masthead-name { font-family: var(--display); font-style: italic; font-size: clamp(40px, 7vw, 72px); line-height: 1.1; }
-.masthead-sub-2 { margin-top: 6px; font-size: 11px; letter-spacing: .24em; }
 .masthead-sub { font-family: var(--serif); font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); margin-top: 10px; font-weight: 500; }
+.masthead-sub-2 { margin-top: 6px; font-size: 11px; letter-spacing: .24em; }
 
 /* Top bar */
 .topbar { border-bottom: 1px solid var(--rule); background: var(--paper); position: sticky; top: 0; z-index: 10; }
