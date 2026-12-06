@@ -143,3 +143,24 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .meta-row { justify-content: flex-start; }
   .subnav-inner { gap: 16px; }
 }
+
+/* Program cards: image + title; description rises on hover/focus */
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.card { position: relative; aspect-ratio: 3 / 4; overflow: hidden; background: var(--ink); color: var(--cream); outline: none; }
+.card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .8s ease, filter .5s ease; }
+.card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(20,14,10,.85) 0%, rgba(20,14,10,.15) 45%, rgba(20,14,10,0) 70%); transition: background .5s ease; }
+.card-body { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 22px 22px 24px; }
+.card-letter { font-family: var(--display); font-size: 20px; color: var(--gold); margin-bottom: 2px; }
+.card h3 { font-family: var(--display); font-weight: 500; font-size: 26px; line-height: 1.15; color: var(--cream); }
+.card-desc { font-size: 15px; line-height: 1.5; color: var(--cream); max-height: 0; opacity: 0; overflow: hidden; transition: max-height .5s ease, opacity .4s ease, margin .5s ease; }
+.card-desc em { color: var(--gold); }
+.card:hover img, .card:focus-visible img { transform: scale(1.05); filter: saturate(.85); }
+.card:hover::after, .card:focus-visible::after { background: linear-gradient(to top, rgba(20,14,10,.92) 0%, rgba(20,14,10,.6) 60%, rgba(20,14,10,.35) 100%); }
+.card:hover .card-desc, .card:focus-visible .card-desc { max-height: 14em; opacity: 1; margin-top: 10px; }
+.card:focus-visible { box-shadow: 0 0 0 2px var(--gold); }
+@media (hover: none) {
+  .card-desc { max-height: none; opacity: 1; margin-top: 10px; }
+  .card::after { background: linear-gradient(to top, rgba(20,14,10,.92) 0%, rgba(20,14,10,.55) 60%, rgba(20,14,10,.2) 100%); }
+}
+@media (max-width: 860px) { .cards { grid-template-columns: 1fr; } .card { aspect-ratio: 4 / 3; } }
+@media (prefers-reduced-motion: reduce) { .card img, .card-desc, .card::after { transition: none; } }
