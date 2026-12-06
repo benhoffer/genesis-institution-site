@@ -86,6 +86,9 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .about-grid p { margin-bottom: 14px; font-size: 19px; }
 .principles { list-style: none; }
 .principles li { border-top: 1px solid var(--rule); padding: 12px 0; font-size: 16.5px; }
+/* Centered sections (Why we exist): one column on the page's center line, same axis as the menu */
+.split.centered { grid-template-columns: 1fr; justify-items: center; gap: 22px; text-align: center; }
+.split.centered .about-grid { grid-template-columns: 1fr; gap: 26px; max-width: 680px; }
 
 /* Support + briefings */
 .duo { display: grid; grid-template-columns: 1fr 1fr; margin-top: 96px; border: 1px solid var(--rule); padding-left: 0; padding-right: 0; }
