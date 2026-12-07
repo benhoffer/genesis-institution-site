@@ -85,7 +85,8 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .work { text-align: center; padding-top: 96px; padding-bottom: 104px; }
 .work-statement { font-family: var(--display); font-size: clamp(28px, 3.2vw, 40px); line-height: 1.25; max-width: 880px; margin: 20px auto 52px; }
 .why { position: relative; overflow: hidden; background: #2f3d2c; color: #ece4d2; text-align: center; padding: 104px 0 112px; }
-.why-rings { position: absolute; width: 1100px; height: 1100px; right: -600px; top: 50%; margin-top: -550px; }
+/* Hand-drawn topographic contours fill the whole band (same line language as the tree rings) */
+.why-art { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .15; pointer-events: none; }
 .why-inner { position: relative; }
 .why-quote { font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(34px, 4.2vw, 56px); line-height: 1.12; max-width: 900px; margin: 22px auto 26px; }
 .why-body { max-width: 640px; margin: 0 auto 64px; font-size: 18.5px; opacity: .9; }
@@ -94,11 +95,11 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .why-principles li:first-child { border-left: 0; }
 .why-principles strong { display: block; font-family: var(--display); font-weight: 500; font-size: 24px; margin-bottom: 6px; }
 .why-principles p { font-size: 15.5px; opacity: .85; }
-/* Who we are sits on a deep blue band with a faint hand-cut log behind the cards. The band is
+/* Who we are sits on a deep blue band with faint hand-drawn rock strata behind the cards. The band is
    lifted above its neighbours so an open card can float over the edge of the next band. */
 .people-band { position: relative; z-index: 2; background: #2c4a5e; }
 .people-band-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.people-band-rings { position: absolute; left: 50%; top: 50%; width: 1700px; height: 1700px; transform: translate(-50%, -50%); }
+.people-band-lines { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .14; }
 .people { position: relative; text-align: center; padding-top: 88px; padding-bottom: 96px; }
 .people > .section-label { color: var(--cream); }
 /* People: at rest a card shows its ring (initials), name and role. On hover/focus it grows up and
