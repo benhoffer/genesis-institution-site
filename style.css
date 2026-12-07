@@ -69,8 +69,9 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .feature-dates { display: flex; flex-wrap: wrap; gap: 6px 22px; font-family: var(--display); font-style: italic; font-size: 17px; margin-bottom: 26px; }
 
 /* Sections below the menu: alternating bands, everything on the page's center line */
-.section-label { font-family: var(--display); font-style: italic; font-size: 19px; color: var(--ink-soft); }
-.section-label.light { color: var(--cream); opacity: .85; }
+.section-label { font-family: var(--display); font-style: italic; font-weight: 500; font-size: clamp(32px, 3.2vw, 42px); line-height: 1.1; color: var(--ink); }
+.section-label.light { color: var(--cream); }
+.act .section-label { font-size: 36px; }
 .mono { position: relative; width: 112px; height: 112px; margin: 0 auto 18px; }
 .mono svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mono span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--display); font-style: italic; font-size: 30px; color: var(--ink); background: radial-gradient(circle, var(--paper) 0 30%, transparent 31%); }
@@ -99,7 +100,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .people-band-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .people-band-rings { position: absolute; left: 50%; top: 50%; width: 1700px; height: 1700px; transform: translate(-50%, -50%); }
 .people { position: relative; text-align: center; padding-top: 88px; padding-bottom: 96px; }
-.people > .section-label { color: var(--cream); opacity: .85; }
+.people > .section-label { color: var(--cream); }
 /* People: at rest a card shows its ring (initials), name and role. On hover/focus it grows up and
    down from its middle and the headshot and bio open out beneath the role. The row has a fixed
    height (the tallest resting card, set by the script in index.html) and cards are centred in it,
@@ -134,7 +135,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .support { position: relative; overflow: hidden; background: #a2432a; color: #ece4d2; text-align: center; padding: 88px 56px; }
 .support-rings { position: absolute; width: 640px; height: 640px; left: -240px; bottom: -300px; }
 .support > *:not(svg) { position: relative; }
-.support .section-label { color: #ece4d2; opacity: .8; }
+.support .section-label { color: #ece4d2; }
 .support h2 { font-family: var(--display); font-weight: 500; font-size: clamp(30px, 3vw, 40px); line-height: 1.15; max-width: 480px; margin: 14px auto; }
 .support p { max-width: 460px; margin: 0 auto 26px; font-size: 16px; }
 .support .btn-line { color: #ece4d2; border-color: #ece4d2; }
