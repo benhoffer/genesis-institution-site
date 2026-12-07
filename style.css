@@ -93,13 +93,19 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .why-principles li:first-child { border-left: 0; }
 .why-principles strong { display: block; font-family: var(--display); font-weight: 500; font-size: 24px; margin-bottom: 6px; }
 .why-principles p { font-size: 15.5px; opacity: .85; }
-.people { text-align: center; padding-top: 104px; padding-bottom: 180px; }
+/* Who we are sits on a deep blue band with a faint hand-cut log behind the cards. The band is
+   lifted above its neighbours so an open card can float over the edge of the next band. */
+.people-band { position: relative; z-index: 2; background: #2c4a5e; }
+.people-band-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.people-band-rings { position: absolute; left: 50%; top: 50%; width: 1700px; height: 1700px; transform: translate(-50%, -50%); }
+.people { position: relative; text-align: center; padding-top: 88px; padding-bottom: 96px; }
+.people > .section-label { color: var(--cream); opacity: .85; }
 /* People: at rest a card shows its ring (initials), name and role. On hover/focus it grows up and
    down from its middle and the headshot and bio open out beneath the role. The row has a fixed
    height (the tallest resting card, set by the script in index.html) and cards are centred in it,
-   so an opening card overflows equally above and below and nothing else on the page moves. */
-.people-cards { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: var(--rest-h, auto); align-items: center; gap: 24px; max-width: 940px; margin: 232px auto 0; }
-.person-card { position: relative; z-index: 1; min-height: var(--rest-h, 0); background: var(--paper-2); border-top: 4px solid var(--c); padding: 0 30px 30px; box-shadow: 0 1px 0 #ddd2bf, 0 14px 34px rgba(42, 31, 23, .08); outline: none; cursor: default; transition: box-shadow .4s ease; }
+   so an opening card overflows equally above and below (over the band's edges) and nothing else moves. */
+.people-cards { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: var(--rest-h, auto); align-items: center; gap: 24px; max-width: 940px; margin: 96px auto 0; }
+.person-card { position: relative; z-index: 1; min-height: var(--rest-h, 0); background: var(--paper-2); border-top: 4px solid var(--c); padding: 0 30px 30px; box-shadow: 0 1px 0 rgba(0, 0, 0, .06), 0 16px 36px rgba(20, 14, 10, .22); outline: none; cursor: default; transition: box-shadow .4s ease; }
 .person-card .mono { width: 116px; height: 116px; margin: -60px auto 18px; background: var(--paper-2); border-radius: 50%; }
 .person-card .mono span { background: radial-gradient(circle, var(--paper-2) 0 30%, transparent 31%); }
 .person-card h3 { font-family: var(--display); font-weight: 500; font-size: 28px; }
@@ -108,7 +114,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .person-more > div { overflow: hidden; min-height: 0; }
 .person-photo { display: block; width: min(100%, 220px); height: auto; aspect-ratio: 1; object-fit: cover; margin: 22px auto 0; opacity: 0; transform: scale(.96); transition: opacity .5s ease .1s, transform .6s cubic-bezier(.2, .7, .2, 1); }
 .person-more .bio { margin: 0; padding-top: 16px; opacity: 0; transition: opacity .4s ease .15s; }
-.person-card:hover, .person-card:focus-visible { z-index: 5; box-shadow: 0 1px 0 #ddd2bf, 0 26px 54px rgba(42, 31, 23, .18); }
+.person-card:hover, .person-card:focus-visible { z-index: 5; box-shadow: 0 1px 0 rgba(0, 0, 0, .06), 0 30px 60px rgba(20, 14, 10, .32); }
 .person-card:hover .person-more, .person-card:focus-visible .person-more { grid-template-rows: 1fr; }
 .person-card:hover .person-photo, .person-card:focus-visible .person-photo { opacity: 1; transform: none; }
 .person-card:hover .bio, .person-card:focus-visible .bio { opacity: 1; }
@@ -170,7 +176,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .subnav-inner { gap: 16px; }
   .why-principles, .people-cards, .act { grid-template-columns: 1fr; }
   .people-cards { gap: 88px; margin-top: 96px; }
-  .people { padding-bottom: 104px; }
+  .people { padding-top: 64px; padding-bottom: 72px; }
   .why-principles li { border-left: 0; border-top: 1px solid rgba(236, 228, 210, .28); padding: 22px 0; }
   .support, .briefings { padding: 56px 24px; }
   .foot-wordmark { flex-direction: column; gap: 14px; }
