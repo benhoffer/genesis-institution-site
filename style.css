@@ -326,7 +326,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 /* gold title band with the rock-strata lines in blue (strata.svg used as a mask so it can be recoloured) */
 .page-head-gold { background: #d6a64c; color: var(--ink); }
 .page-head-strata { position: absolute; inset: 0; background: var(--blue); opacity: .45; pointer-events: none;
-  -webkit-mask: url(img/patterns/strata.svg) center / cover no-repeat; mask: url(img/patterns/strata.svg) center / cover no-repeat; }
+  -webkit-mask: url(img/patterns/strata-around.svg) center / cover no-repeat; mask: url(img/patterns/strata-around.svg) center / cover no-repeat; }
 .page-head-gold .feature-eyebrow { color: rgba(42, 31, 23, .72); }
 .page-head-gold .page-title { color: var(--ink); }
 .page-head-gold .page-intro { color: #3d2e20; max-width: 600px; margin-left: auto; margin-right: auto; }
