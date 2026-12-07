@@ -323,12 +323,13 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 }
 
 /* ---------- Get involved page (get-involved.html) ---------- */
-.involved-head { position: relative; overflow: hidden; background: #d6a64c; color: var(--ink); }
-.involved-head-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 32px; padding-top: 72px; padding-bottom: 72px; }
-.involved-head .feature-eyebrow { color: rgba(42, 31, 23, .7); margin-bottom: 12px; }
-.involved-head .page-title { color: var(--ink); }
-.involved-head .page-intro { color: #3d2e20; max-width: 460px; }
-.involved-venn { width: 100%; height: auto; display: block; }
+/* gold title band with the rock-strata lines in blue (strata.svg used as a mask so it can be recoloured) */
+.page-head-gold { background: #d6a64c; color: var(--ink); }
+.page-head-strata { position: absolute; inset: 0; background: var(--blue); opacity: .45; pointer-events: none;
+  -webkit-mask: url(img/patterns/strata.svg) center / cover no-repeat; mask: url(img/patterns/strata.svg) center / cover no-repeat; }
+.page-head-gold .feature-eyebrow { color: rgba(42, 31, 23, .72); }
+.page-head-gold .page-title { color: var(--ink); }
+.page-head-gold .page-intro { color: #3d2e20; max-width: 600px; margin-left: auto; margin-right: auto; }
 .involved-main { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 64px; max-width: 1120px; padding-top: 72px; padding-bottom: 104px; align-items: start; }
 .involved-side { position: sticky; top: 150px; }
 .involved-side-label { font-family: var(--display); font-style: italic; font-size: 30px; line-height: 1.1; margin-bottom: 18px; }
@@ -343,15 +344,11 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .involved-form-fallback { padding: 14px 20px 18px; font-size: 14px; color: var(--ink-soft); border-top: 1px solid var(--rule); }
 .subnav a[aria-current="page"] { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
 @media (max-width: 860px) {
-  .involved-head-inner { grid-template-columns: 1fr; text-align: center; padding-top: 56px; padding-bottom: 40px; gap: 8px; }
-  .involved-head .page-intro { margin-left: auto; margin-right: auto; }
-  .involved-venn { max-width: 440px; margin: 0 auto; }
   .involved-main { grid-template-columns: 1fr; gap: 40px; padding-top: 48px; padding-bottom: 72px; }
   .involved-side { position: static; }
   .involved-form iframe { height: 3300px; }
   .involved-form { order: -1; }
 }
-@media (max-width: 560px) { .involved-venn text { display: none; } }
 /* small phones: keep the menu on one line (it scrolls sideways only if it truly can't fit) */
 @media (max-width: 480px) {
   .subnav-inner { flex-wrap: nowrap; justify-content: flex-start; gap: 11px; overflow-x: auto; scrollbar-width: none; padding-left: 14px; padding-right: 14px; }
