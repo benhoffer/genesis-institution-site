@@ -80,7 +80,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .subscribe label { display: block; font-family: var(--sans); font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .subscribe input[type=email] { width: 100%; padding: 13px 14px; font-family: var(--sans); font-size: 15px; border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink); margin-bottom: 12px; }
 .footer-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 44px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
-.footer-links { display: flex; gap: 22px; }
+.footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 22px; }
 .footer-links a { text-decoration: none; color: inherit; }
 .work { text-align: center; padding-top: 96px; padding-bottom: 104px; }
 .work-statement { font-family: var(--display); font-size: clamp(28px, 3.2vw, 40px); line-height: 1.25; max-width: 880px; margin: 20px auto 52px; }
@@ -320,4 +320,49 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 @media (max-width: 860px) {
   .page-head-inner { padding-top: 64px; padding-bottom: 68px; }
   .entries-wrap { padding-top: 48px; padding-bottom: 72px; }
+}
+
+/* ---------- Get involved page (get-involved.html) ---------- */
+.involved-head { position: relative; overflow: hidden; background: #d6a64c; color: var(--ink); }
+.involved-head-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 32px; padding-top: 72px; padding-bottom: 72px; }
+.involved-head .feature-eyebrow { color: rgba(42, 31, 23, .7); margin-bottom: 12px; }
+.involved-head .page-title { color: var(--ink); }
+.involved-head .page-intro { color: #3d2e20; max-width: 460px; }
+.involved-venn { width: 100%; height: auto; display: block; }
+.involved-main { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 64px; max-width: 1120px; padding-top: 72px; padding-bottom: 104px; align-items: start; }
+.involved-side { position: sticky; top: 150px; }
+.involved-side-label { font-family: var(--display); font-style: italic; font-size: 30px; line-height: 1.1; margin-bottom: 18px; }
+.involved-ways { list-style: none; border-top: 1px solid var(--rule); }
+.involved-ways li { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--rule); font-family: var(--display); font-size: 19px; line-height: 1.25; }
+.involved-ways li::before { content: ""; flex: none; width: 11px; height: 11px; background: var(--c); }
+.involved-side-note { margin-top: 20px; font-family: var(--display); font-style: italic; font-size: 19px; color: var(--ink-soft); }
+.involved-side-note a { color: var(--red); }
+.involved-form { background: var(--paper-2); box-shadow: 0 1px 0 rgba(42,31,23,.06), 0 18px 50px rgba(42,31,23,.10); border-top: 6px solid transparent;
+  border-image: linear-gradient(to right, var(--green) 0 33.33%, var(--blue) 33.33% 66.66%, var(--red) 66.66% 100%) 1; }
+.involved-form iframe { display: block; width: 100%; height: 2750px; border: 0; background: var(--paper-2); }
+.involved-form-fallback { padding: 14px 20px 18px; font-size: 14px; color: var(--ink-soft); border-top: 1px solid var(--rule); }
+.subnav a[aria-current="page"] { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
+@media (max-width: 860px) {
+  .involved-head-inner { grid-template-columns: 1fr; text-align: center; padding-top: 56px; padding-bottom: 40px; gap: 8px; }
+  .involved-head .page-intro { margin-left: auto; margin-right: auto; }
+  .involved-venn { max-width: 440px; margin: 0 auto; }
+  .involved-main { grid-template-columns: 1fr; gap: 40px; padding-top: 48px; padding-bottom: 72px; }
+  .involved-side { position: static; }
+  .involved-form iframe { height: 3300px; }
+  .involved-form { order: -1; }
+}
+@media (max-width: 560px) { .involved-venn text { display: none; } }
+/* small phones: keep the menu on one line (it scrolls sideways only if it truly can't fit) */
+@media (max-width: 480px) {
+  .subnav-inner { flex-wrap: nowrap; justify-content: flex-start; gap: 11px; overflow-x: auto; scrollbar-width: none; padding-left: 14px; padding-right: 14px; }
+  .subnav-inner::-webkit-scrollbar { display: none; }
+  .subnav-inner > :first-child { margin-left: auto; }
+  .subnav-inner > :last-child { margin-right: auto; }
+  .subnav a { font-size: 13px; white-space: nowrap; flex: none; }
+  .subnav .subnav-support { padding: 7px 12px; }
+}
+@media (max-width: 380px) {
+  .subnav-inner { gap: 9px; padding-left: 10px; padding-right: 10px; }
+  .subnav a { font-size: 12px; }
+  .subnav .subnav-support { padding: 6px 10px; }
 }
