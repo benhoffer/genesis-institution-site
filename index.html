@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=57" />
+  <link rel="stylesheet" href="style.css?v=58" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -49,9 +49,31 @@
     </div>
   </nav>
 
+  <div class="work-band">
+    <div class="work-stage" aria-hidden="true">
+      <img class="stage-img" src="img/stage/political-security.jpg" alt="" loading="lazy" decoding="async" />
+      <img class="stage-img" src="img/stage/environmental-security.jpg" alt="" loading="lazy" decoding="async" />
+      <img class="stage-img" src="img/stage/compound-risk.jpg" alt="" loading="lazy" decoding="async" />
+    </div>
   <section id="work" class="work wrap">
-    <p class="section-label">What we do</p>
-    <p class="work-statement">Independent research on political and environmental security: how democracies keep public decisions in citizens' hands, and how they withstand the shocks of a changing climate.</p>
+    <div class="work-head">
+      <div class="work-default">
+        <p class="section-label">What we do</p>
+        <p class="work-statement">Independent research on political and environmental security: how democracies keep public decisions in citizens' hands, and how they withstand the shocks of a changing climate.</p>
+      </div>
+      <div class="work-alt" aria-hidden="true">
+        <p class="work-alt-name">Political Security</p>
+        <p class="work-statement">How democracies deepen participation and keep their institutions from being captured, starting with how small towns make public decisions.</p>
+      </div>
+      <div class="work-alt" aria-hidden="true">
+        <p class="work-alt-name">Environmental Security</p>
+        <p class="work-statement">Climate stability and the integrity of the biosphere as conditions for any free society, and the governance needed to protect them.</p>
+      </div>
+      <div class="work-alt" aria-hidden="true">
+        <p class="work-alt-name">Compound Risk</p>
+        <p class="work-statement">How climate shocks open the door to authoritarianism, and what makes democratic institutions resilient when they hit.</p>
+      </div>
+    </div>
       <div class="cards">
         <article class="card" tabindex="0">
           <img src="img/political-security.jpg" alt="Layered rock strata rising from a beach" loading="lazy" />
@@ -79,6 +101,7 @@
         </article>
       </div>
   </section>
+  </div>
 
   <section id="about" class="why">
     <img class="why-art" src="img/patterns/contours.svg" alt="" aria-hidden="true" />
@@ -228,5 +251,108 @@
     })();
   </script>
 
+  <script>
+    /* What we do: hovering a card opens its photo out to fill the band, and its title
+       flies up into the heading slot (with its description in place of the statement). */
+    (function () {
+      var band = document.querySelector('.work-band');
+      if (!band || !window.matchMedia) return;
+      var mq = matchMedia('(hover: hover) and (min-width: 861px)');
+      var still = matchMedia('(prefers-reduced-motion: reduce)');
+      var cards = [].slice.call(band.querySelectorAll('.card'));
+      var imgs = band.querySelectorAll('.stage-img');
+      var alts = [].slice.call(band.querySelectorAll('.work-alt'));
+      var active = -1, landing = -1, timer = null, anim = null, pending = null;
+
+      function measure() {
+        var b = band.getBoundingClientRect();
+        cards.forEach(function (c, i) {
+          if (!imgs[i]) return;
+          var r = c.getBoundingClientRect(), st = imgs[i].style;
+          st.setProperty('--t', (r.top - b.top) + 'px');
+          st.setProperty('--r', (b.right - r.right) + 'px');
+          st.setProperty('--b', (b.bottom - r.bottom) + 'px');
+          st.setProperty('--l', (r.left - b.left) + 'px');
+        });
+      }
+      function nameOf(i) { return alts[i].querySelector('.work-alt-name'); }
+      /* transform that puts heading name i exactly over card i's title */
+      function overCard(i) {
+        var n = nameOf(i), t = cards[i].querySelector('h3');
+        var a = t.getBoundingClientRect(), b = n.getBoundingClientRect();
+        var s = parseFloat(getComputedStyle(t).fontSize) / parseFloat(getComputedStyle(n).fontSize);
+        return 'translate(' + ((a.left + a.width / 2) - (b.left + b.width / 2)) + 'px,' +
+               ((a.top + a.height / 2) - (b.top + b.height / 2)) + 'px) scale(' + s + ')';
+      }
+      function stop() {
+        if (anim) { anim.onfinish = null; anim.cancel(); anim = null; }
+        if (pending) { var f = pending; pending = null; f(); }
+      }
+      function snap(els, fn) {  /* change classes with no fade, so the swap is invisible */
+        els.forEach(function (e) { e.style.transition = 'none'; });
+        fn(); void band.offsetWidth;
+        els.forEach(function (e) { e.style.transition = ''; });
+      }
+      function fly(n, from, to, ms, ease) {
+        if (still.matches) return null;
+        return n.animate([{ transform: from }, { transform: to }], { duration: ms, easing: ease });
+      }
+
+      function open(i) {
+        clearTimeout(timer);
+        if (active === i) return;
+        var n = nameOf(i);
+        var from = (landing === i) ? getComputedStyle(n).transform : null;
+        stop();
+        if (!from || from === 'none') from = overCard(i);
+        active = i;
+        alts.forEach(function (a, k) { a.classList.toggle('is-on', k === i); });
+        cards.forEach(function (c, k) { c.classList.toggle('is-open', k === i); });
+        band.classList.add('is-open');
+        band.setAttribute('data-active', i);
+        anim = fly(n, from, 'none', 720, 'cubic-bezier(.2,.7,.15,1)');
+      }
+      function close() {
+        var i = active;
+        if (i < 0) return;
+        var n = nameOf(i), from = getComputedStyle(n).transform;
+        stop();
+        var to = overCard(i);
+        active = -1; landing = i;
+        band.classList.remove('is-open');
+        band.removeAttribute('data-active');
+        alts[i].classList.add('is-landing');
+        alts[i].classList.remove('is-on');
+        function finish() {
+          landing = -1;
+          snap([n, cards[i].querySelector('.card-body')], function () {
+            alts[i].classList.remove('is-landing');
+            cards[i].classList.remove('is-open');
+          });
+        }
+        anim = fly(n, from === 'none' ? 'none' : from, to, 560, 'cubic-bezier(.45,0,.2,1)');
+        if (!anim) { finish(); return; }
+        pending = finish;
+        anim.onfinish = function () { anim = null; if (pending === finish) { pending = null; finish(); } };
+      }
+      function later() { clearTimeout(timer); timer = setTimeout(close, 140); }
+
+      cards.forEach(function (c, i) {
+        c.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'touch' && mq.matches) open(i); });
+        c.addEventListener('pointerleave', function (e) { if (e.pointerType !== 'touch') later(); });
+        c.addEventListener('focus', function () { if (mq.matches && c.matches(':focus-visible')) open(i); });
+        c.addEventListener('blur', later);
+      });
+      function setup() {
+        band.classList.toggle('is-enhanced', mq.matches);
+        if (!mq.matches) { clearTimeout(timer); stop(); close(); stop(); }
+        measure();
+      }
+      setup();
+      if (mq.addEventListener) mq.addEventListener('change', setup); else mq.addListener(setup);
+      window.addEventListener('resize', measure);
+      if ('ResizeObserver' in window) new ResizeObserver(measure).observe(band);
+    })();
+  </script>
 </body>
 </html>
