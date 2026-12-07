@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=58" />
+  <link rel="stylesheet" href="style.css?v=60" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -61,15 +61,17 @@
         <p class="section-label">What we do</p>
         <p class="work-statement">Independent research on political and environmental security: how democracies keep public decisions in citizens' hands, and how they withstand the shocks of a changing climate.</p>
       </div>
-      <div class="work-alt" aria-hidden="true">
+    </div>
+    <div class="work-alts" aria-hidden="true">
+      <div class="work-alt">
         <p class="work-alt-name">Political Security</p>
         <p class="work-statement">How democracies deepen participation and keep their institutions from being captured, starting with how small towns make public decisions.</p>
       </div>
-      <div class="work-alt" aria-hidden="true">
+      <div class="work-alt">
         <p class="work-alt-name">Environmental Security</p>
         <p class="work-statement">Climate stability and the integrity of the biosphere as conditions for any free society, and the governance needed to protect them.</p>
       </div>
-      <div class="work-alt" aria-hidden="true">
+      <div class="work-alt">
         <p class="work-alt-name">Compound Risk</p>
         <p class="work-statement">How climate shocks open the door to authoritarianism, and what makes democratic institutions resilient when they hit.</p>
       </div>
@@ -92,7 +94,7 @@
           </div>
         </article>
         <article class="card" tabindex="0">
-          <img src="img/compound-risk.jpg" alt="Palm trees under a smoke-orange sky" loading="lazy" />
+          <img src="img/compound-risk.jpg" alt="A lone palm tree against wildfire smoke over the Los Angeles skyline" loading="lazy" />
           <div class="card-body">
             <p class="card-letter">c.</p>
             <h3>Compound Risk</h3>
@@ -264,7 +266,17 @@
       var alts = [].slice.call(band.querySelectorAll('.work-alt'));
       var active = -1, landing = -1, timer = null, anim = null, pending = null;
 
+      var head = band.querySelector('.work-head');
+      var grid = band.querySelector('.cards'), layer = band.querySelector('.work-alts');
+      var subnav = document.querySelector('.subnav');
       function measure() {
+        /* the heading layer runs from the heading down to the middle of the cards; each heading
+           sticks just under the menu bar, so it stays readable when you've scrolled down to the cards */
+        var top = head.offsetTop, h = (grid.offsetTop + cards[0].offsetHeight * 0.5) - top;
+        var stick = subnav ? (parseFloat(getComputedStyle(subnav).top) || 0) + subnav.offsetHeight + 28 : 24;
+        layer.style.setProperty('--alts-top', top + 'px');
+        layer.style.setProperty('--alts-h', h + 'px');
+        layer.style.setProperty('--alts-stick', stick + 'px');
         var b = band.getBoundingClientRect();
         cards.forEach(function (c, i) {
           if (!imgs[i]) return;
