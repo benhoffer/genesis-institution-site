@@ -51,7 +51,7 @@
 
   <div class="work-band">
     <div class="work-stage" aria-hidden="true">
-      <img class="stage-img" src="img/stage/political-security.jpg" alt="" loading="lazy" decoding="async" />
+      <video class="stage-img" muted loop playsinline preload="none" poster="img/stage/political-security-poster.jpg" aria-hidden="true"><source src="video/political-security.mp4" type="video/mp4" /></video>
       <img class="stage-img" src="img/stage/environmental-security.jpg" alt="" loading="lazy" decoding="async" />
       <img class="stage-img" src="img/stage/compound-risk.jpg" alt="" loading="lazy" decoding="async" />
     </div>
@@ -245,6 +245,19 @@
           st.setProperty('--l', (r.left - b.left) + 'px');
         });
       }
+      /* stage videos: the open card's montage plays muted; the others pause after the photo has faded,
+         so coming back to a card picks up where it left off instead of restarting */
+      var pauseTimer = null;
+      function playStage(i) {
+        clearTimeout(pauseTimer);
+        [].forEach.call(imgs, function (el, k) {
+          if (el.tagName !== 'VIDEO') return;
+          if (k === i && !still.matches) { var pr = el.play(); if (pr && pr.catch) pr.catch(function () {}); }
+        });
+        pauseTimer = setTimeout(function () {
+          [].forEach.call(imgs, function (el, k) { if (el.tagName === 'VIDEO' && k !== i) el.pause(); });
+        }, 700);
+      }
       function nameOf(i) { return alts[i].querySelector('.work-alt-name'); }
       /* transform that puts heading name i exactly over card i's title */
       function overCard(i) {
@@ -281,6 +294,7 @@
         band.classList.add('is-open');
         band.setAttribute('data-active', i);
         anim = fly(n, from, 'none', 720, 'cubic-bezier(.2,.7,.15,1)');
+        playStage(i);
       }
       function close() {
         var i = active;
@@ -291,6 +305,7 @@
         active = -1; landing = i;
         band.classList.remove('is-open');
         band.removeAttribute('data-active');
+        playStage(-1);
         alts[i].classList.add('is-landing');
         alts[i].classList.remove('is-on');
         function finish() {
