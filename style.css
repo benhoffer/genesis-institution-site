@@ -65,8 +65,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .feature-study { max-width: 536px; border-left: 1px solid rgba(236, 228, 210, .28); padding: 6px 32px 6px 56px; color: var(--cream); }
 .feature-study .feature-eyebrow { margin-bottom: 0; }
 .feature-study h2 { font-family: var(--display); font-weight: 400; font-size: 42px; line-height: 1.12; margin: 12px 0 16px; }
-.feature-body { font-size: 16.5px; line-height: 1.6; color: #c9b79b; margin-bottom: 18px; }
-.feature-dates { display: flex; flex-wrap: wrap; gap: 6px 22px; font-family: var(--display); font-style: italic; font-size: 17px; margin-bottom: 26px; }
+.feature-body { font-size: 16.5px; line-height: 1.6; color: #c9b79b; margin-bottom: 26px; }
 
 /* Sections below the menu: alternating bands, everything on the page's center line */
 .section-label { font-family: var(--display); font-style: italic; font-weight: 500; font-size: clamp(32px, 3.2vw, 42px); line-height: 1.1; color: var(--ink); }
@@ -313,8 +312,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .entry-tag { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
 .entry-tag::before { content: ""; width: 10px; height: 10px; background: var(--c, var(--gold)); }
 .entry h2 { font-family: var(--display); font-weight: 400; font-size: clamp(30px, 3.4vw, 40px); line-height: 1.12; margin: 14px 0 12px; text-wrap: balance; }
-.entry-body { color: var(--ink-soft); max-width: 680px; }
-.entry-dates { display: flex; flex-wrap: wrap; gap: 4px 22px; font-family: var(--display); font-style: italic; font-size: 18px; margin: 14px 0 18px; }
+.entry-body { color: var(--ink-soft); max-width: 680px; margin-bottom: 18px; }
 .entry-link { font-family: var(--sans); font-size: 14px; font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--red); padding-bottom: 2px; }
 .entry-link:hover { color: var(--red); border-color: var(--red); }
 .entries-note { margin-top: 36px; text-align: center; font-family: var(--display); font-style: italic; font-size: 20px; color: var(--ink-soft); }
