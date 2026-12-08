@@ -122,6 +122,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .person-card:hover .bio, .person-card:focus-visible .bio { opacity: 1; }
 .person-card:focus-visible { box-shadow: 0 0 0 2px var(--c), 0 26px 54px rgba(42, 31, 23, .18); }
 .people-cards.is-measuring .person-more { grid-template-rows: 0fr !important; transition: none !important; }
+.people-cards.is-settling .person-more, .people-cards.is-settling .person-photo, .people-cards.is-settling .bio { transition: none !important; }
 /* touch screens and narrow windows: everything in place, cards stack */
 @media (hover: none), (max-width: 860px) {
   .people-cards { grid-template-rows: none; align-items: start; }

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=71" />
+  <link rel="stylesheet" href="style.css?v=72" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -188,17 +188,27 @@
     (function () {
       var row = document.querySelector('.people-cards');
       if (!row) return;
-      function measure() {
+      var lastW = -1;
+      function measure(force) {
+        // Only the width changes the cards' size. Phones resize the window's height every time the
+        // browser toolbar slides in or out (e.g. on reaching the bottom of the page); re-measuring
+        // then made the page jump, which moved the toolbar again, in a loop.
+        if (force !== true && window.innerWidth === lastW) return;
+        lastW = window.innerWidth;
         row.classList.add('is-measuring');
         row.style.removeProperty('--rest-h');
         var h = 0;
         row.querySelectorAll('.person-card').forEach(function (c) { h = Math.max(h, c.offsetHeight); });
         row.style.setProperty('--rest-h', h + 'px');
+        // put any open cards back instantly (no re-opening animation, so the page height never dips)
+        row.classList.add('is-settling');
         row.classList.remove('is-measuring');
+        void row.offsetHeight;
+        row.classList.remove('is-settling');
       }
       window.addEventListener('resize', measure);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
-      measure();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measure(true); });
+      measure(true);
     })();
   </script>
 
