@@ -157,13 +157,29 @@
     <div id="briefings" class="briefings">
       <p class="section-label">Briefings</p>
       <p>Research briefs and updates. The same form lets you join the Genesis community and tell us what you could contribute.</p>
-      <form class="subscribe" action="https://docs.google.com/forms/d/e/1FAIpQLSfyXmrFAIt2imNcAdtzwXsVS7tPzw7ei1o6pFSA3DjKlPCLlw/viewform" method="get" target="_blank" rel="noopener">
-        <input type="hidden" name="usp" value="pp_url" />
+      <form class="subscribe" id="subscribe-form" action="https://docs.google.com/forms/d/e/1FAIpQLSfyXmrFAIt2imNcAdtzwXsVS7tPzw7ei1o6pFSA3DjKlPCLlw/formResponse" method="post">
         <input type="hidden" name="entry.257081065" value="Subscribe me to research briefs and updates" />
+        <label for="sub-name">Name</label>
+        <input id="sub-name" type="text" name="entry.1219553279" autocomplete="name" required />
         <label for="sub-email">Email address</label>
-        <input id="sub-email" type="email" name="entry.1941644483" placeholder="you@example.com" required />
+        <input id="sub-email" type="email" name="entry.1941644483" placeholder="you@example.com" autocomplete="email" required />
         <button type="submit" class="btn btn-dark btn-block">Subscribe</button>
+        <p class="subscribe-status" role="status" aria-live="polite"></p>
       </form>
+      <script>
+        (function () {
+          var f = document.getElementById('subscribe-form');
+          f.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var st = f.querySelector('.subscribe-status'), b = f.querySelector('button');
+            b.disabled = true; st.textContent = 'Subscribing…';
+            fetch(f.action, { method: 'POST', mode: 'no-cors', body: new FormData(f) })
+              .then(function () { f.reset(); st.textContent = "You're on the list. Thank you."; })
+              .catch(function () { st.textContent = 'Something went wrong. Email info@genesisinstitution.org and we will add you.'; })
+              .finally(function () { b.disabled = false; });
+          });
+        })();
+      </script>
     </div>
   </section>
 

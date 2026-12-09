@@ -77,7 +77,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .role { font-family: var(--sans); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin: 6px 0 10px; }
 .bio { font-size: 15.5px; color: var(--ink-soft); }
 .subscribe label { display: block; font-family: var(--sans); font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.subscribe input[type=email] { width: 100%; padding: 13px 14px; font-family: var(--sans); font-size: 15px; border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink); margin-bottom: 12px; }
+.subscribe input[type=email], .subscribe input[type=text] { width: 100%; padding: 13px 14px; font-family: var(--sans); font-size: 15px; border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink); margin-bottom: 12px; }
 .footer-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 44px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
 .footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 22px; }
 .footer-links a { text-decoration: none; color: inherit; }
@@ -144,7 +144,7 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
 .briefings { background: var(--paper-2); text-align: center; padding: 88px 56px; }
 .briefings > p:not(.section-label) { max-width: 440px; margin: 12px auto 24px; color: var(--ink-soft); }
 .briefings .subscribe { max-width: 420px; margin: 0 auto; }
-.briefings .subscribe input[type=email] { text-align: center; }
+.briefings .subscribe input[type=email], .briefings .subscribe input[type=text] { text-align: center; }
 .briefings .subscribe .btn-dark { background: #2a1f17; }
 .site-foot { background: #2a1f17; color: #ece4d2; text-align: center; padding: 80px 0 36px; }
 .foot-wordmark { display: flex; align-items: center; justify-content: center; gap: 24px; }
@@ -363,3 +363,4 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .subnav a { font-size: 12px; }
   .subnav .subnav-support { padding: 6px 10px; }
 }
+.subscribe-status { font-family: var(--sans); font-size: 14px; margin-top: 10px; text-align: center; min-height: 1em; }
