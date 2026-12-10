@@ -237,6 +237,11 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   clip-path: inset(var(--t, 0) var(--r, 0) var(--b, 0) var(--l, 0));
   transition: clip-path .6s cubic-bezier(.4, 0, .2, 1), opacity .4s ease .1s;
 }
+/* own compositing layer, so the big photo isn't repainted on every frame of the opening animation */
+.stage-img { will-change: transform; }
+.stage-film > img, .stage-film > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: inherit; }
+.stage-film > video { opacity: 0; transition: opacity .35s ease; }
+.stage-film.is-rolling > video { opacity: 1; }
 .stage-img:nth-child(1) { object-position: 50% 30%; }
 .stage-img:nth-child(2) { object-position: 50% 50%; filter: brightness(.8); }
 .stage-img:nth-child(3) { object-position: 50% 40%; filter: brightness(1.25) saturate(1.05); }
