@@ -6,8 +6,8 @@
   if (!window.Lenis) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   var lenis = new Lenis({
-    lerp: 0.12,              // higher = more damping, settles sooner (heavier); lower = floatier
-    wheelMultiplier: 0.7,     // lower = less distance per wheel notch (slower)
+    lerp: 0.18,              // higher = more damping, settles sooner (heavier); lower = floatier
+    wheelMultiplier: 0.5,     // lower = less distance per wheel notch (slower)
     smoothWheel: true,
     anchors: true            // honours scroll-padding-top (136px) in style.css
   });
