@@ -6,8 +6,8 @@
   if (!window.Lenis) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   var lenis = new Lenis({
-    lerp: 0.08,              // lower = glides longer before settling
-    wheelMultiplier: 0.9,
+    lerp: 0.05,              // lower = glides longer before settling
+    wheelMultiplier: 0.8,
     smoothWheel: true,
     anchors: true            // honours scroll-padding-top (136px) in style.css
   });
