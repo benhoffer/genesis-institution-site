@@ -33,7 +33,11 @@ export async function currentUser(req) {
   p.caps = new Set(caps.map((c) => c.action));
   return p;
 }
-export const can = (user, action) => user?.access_level === "admin" || user?.caps?.has(action);
+// owner (Ben) > admin > staff > member > volunteer. Owner and admin can do everything,
+// except editing people's records (names, emails, roles, access), which only the owner can do.
+export const isAdmin = (user) => ["owner", "admin"].includes(user?.access_level);
+export const isOwner = (user) => user?.access_level === "owner";
+export const can = (user, action) => action === "people.edit" ? isOwner(user) : isAdmin(user) || !!user?.caps?.has(action);
 
 export async function requireUser(req, res) {
   const u = await currentUser(req);

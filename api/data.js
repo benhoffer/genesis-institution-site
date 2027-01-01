@@ -1,5 +1,5 @@
 // GET: everything the signed-in person may read, in one response.
-import { q, requireUser } from "./_lib.js";
+import { q, requireUser, isAdmin } from "./_lib.js";
 
 const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "announcements"];
 
@@ -7,7 +7,7 @@ export default async function handler(req, res) {
   const u = await requireUser(req, res); if (!u) return;
   const tables = {};
   await Promise.all(SHARED.map(async (t) => { tables[t] = await q(`select * from ${t}`); }));
-  const admin = u.access_level === "admin";
+  const admin = isAdmin(u);
   tables.people = (await q(`select * from people order by name`)).map((p) => (admin || p.id === u.id ? p : { ...p, email: null }));
   // projects: admins, active board members and anyone with project.view_all see everything;
   // everyone else sees the projects they own or have a task on
@@ -26,5 +26,5 @@ export default async function handler(req, res) {
   // file addresses never leave the server; downloads go through /api/file
   tables.documents = await q(`select id, title, uploaded_by, signer_ids, status, note, created_at from documents order by created_at desc`);
   res.setHeader("Cache-Control", "no-store");
-  res.status(200).json({ me: { id: u.id, name: u.name, access_level: u.access_level, caps: [...u.caps] }, tables });
+  res.status(200).json({ me: { id: u.id, name: u.name, access_level: u.access_level, caps: [...u.caps], profile_completed_at: u.profile_completed_at }, tables });
 }

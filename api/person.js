@@ -12,7 +12,7 @@ const num = (v) => (v === "" || v == null ? null : Number(v));
 export default async function handler(req, res) {
   if (req.method !== "POST") return fail(res, 405, "POST only");
   const u = await requireUser(req, res); if (!u) return;
-  if (!can(u, "people.edit")) return fail(res, 403, "You don't have permission to edit people");
+  if (!can(u, "people.edit")) return fail(res, 403, "Only the portal owner can edit people");
   const { id, person = {}, memberships = [], skills = [], invite } = req.body || {};
   const name = String(person.name || "").trim();
   if (!name) return fail(res, 400, "Name is required");
@@ -21,7 +21,6 @@ export default async function handler(req, res) {
   const levels = (await q(`select level from access_levels`)).map((r) => r.level);
   let level = person.access_level || "volunteer";
   if (!levels.includes(level)) return fail(res, 400, `Access level must be one of: ${levels.join(", ")}`);
-  if (level === "admin" && u.access_level !== "admin") return fail(res, 403, "Only admins can make admins");
   if (email) {
     const [dupe] = await q(`select id, name from people where lower(email) = $1 and id <> coalesce($2, '')`, [email, id || null]);
     if (dupe) return fail(res, 409, `${dupe.name} already uses that email`);
@@ -32,7 +31,6 @@ export default async function handler(req, res) {
   if (pid) {
     const [old] = await q(`select access_level from people where id = $1`, [pid]);
     if (!old) return fail(res, 404, "Person not found");
-    if (old.access_level === "admin" && u.access_level !== "admin") return fail(res, 403, "Only admins can edit admins");
     await q(`update people set name=$1, email=$2, access_level=$3, hours_per_week=$4, availability_notes=$5, notes=$6 where id=$7`, [...fields, pid]);
   } else {
     const base = slugId(name); pid = base;

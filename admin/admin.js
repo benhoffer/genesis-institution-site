@@ -16,7 +16,7 @@ function demoDb(seed) {
     demo: true,
     session: async () => {
       const qs = new URLSearchParams(location.search);   // ?as=<person_id>&level=<tier> previews as someone else
-      let me = T.people.find((p) => p.id === qs.get("as")) || T.people.find((p) => p.access_level === "admin");
+      let me = T.people.find((p) => p.id === qs.get("as")) || T.people.find((p) => p.access_level === "owner") || T.people.find((p) => p.access_level === "admin");
       if (qs.get("level")) me = { ...me, access_level: qs.get("level") };
       return { me, tables: structuredClone(T) };
     },
@@ -28,6 +28,13 @@ function demoDb(seed) {
     },
     download: (doc) => { const f = files[doc.id]; f ? window.open(URL.createObjectURL(f)) : alert("Demo file not available."); },
     requestLink: async () => ({ ok: true }),
+    saveProfile: async (me, prof) => {
+      const p = T.people.find((x) => x.id === me.id);
+      Object.assign(p, { hours_per_week: +prof.hours_per_week, availability_notes: prof.availability_notes, notes: prof.notes, profile_completed_at: p.profile_completed_at || new Date().toISOString() });
+      for (const s of prof.skills) if (!T.skill_vocabulary.some((v) => v.skill === s.skill)) T.skill_vocabulary.push({ skill: s.skill });
+      T.skills = T.skills.filter((s) => s.person_id !== me.id).concat(prof.skills.map((s) => ({ ...s, person_id: me.id })));
+      return structuredClone(p);
+    },
     savePerson: async ({ id, person, memberships, skills }) => {
       let p = T.people.find((x) => x.id === id);
       if (!p) { p = { id: person.name.toLowerCase().split(" ").reverse().join("_").slice(0, 20) + "_" + uid().slice(0, 4) }; T.people.push(p); }
@@ -63,6 +70,7 @@ function apiDb() {
     download: (doc) => window.open("/api/file?id=" + encodeURIComponent(doc.id)),
     requestLink: (email) => call("/api/auth/request", { email }),
     savePerson: (payload) => call("/api/person", payload),
+    saveProfile: (_me, prof) => call("/api/profile", prof),
     signOut: async () => { await call("/api/auth/logout", {}); location.href = "/admin"; },
   };
 }
@@ -85,24 +93,26 @@ async function boot() {
   document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
   fillLists();
   $("#tabs").hidden = false; $("#fb-open").hidden = false;
-  tab(location.hash.slice(1) || "home");
+  tab(profileDone() ? (location.hash.slice(1) || "home") : "profile");
 }
 
 function show(sel) { document.querySelectorAll("main > section").forEach((s) => (s.hidden = true)); $(sel).hidden = false; }
 function whoBar(label) {
-  $("#who").innerHTML = `<span>${esc(label)}</span><button id="signout">Sign out</button>`;
+  $("#who").innerHTML = me ? `<button class="me-link" id="me-link" title="Your profile">${esc(label)}</button><button id="signout">Sign out</button>` : `<span>${esc(label)}</span><button id="signout">Sign out</button>`;
+  if (me) $("#me-link").onclick = () => tab("profile");
   $("#signout").onclick = () => db.signOut();
 }
 function tab(name) {
-  if (!["home", "projects", "people", "paperwork"].includes(name)) name = "home";
+  if (!["home", "projects", "people", "paperwork", "profile"].includes(name)) name = "home";
   location.hash = name;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   show("#view-" + name);
-  ({ home: renderHome, projects: renderProjects, people: renderPeople, paperwork: renderPaperwork })[name]();
+  ({ home: renderHome, projects: renderProjects, people: renderPeople, paperwork: renderPaperwork, profile: renderProfile })[name]();
 }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 // tiered permissions: admins can do everything; other tiers get what `capabilities` lists
-const can = (act) => me?.access_level === "admin" || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
+const isAdmin = () => ["owner", "admin"].includes(me?.access_level);
+const can = (act) => act === "people.edit" ? me?.access_level === "owner" : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
 const slug = (v) => v.trim().toLowerCase().replace(/\s+/g, "_");
 const cls = (v) => String(v || "").replace(/\W+/g, "_");
 const label = (v) => String(v || "").replace(/_/g, " ");
@@ -130,6 +140,7 @@ $("#login-form").onsubmit = async (e) => {
 
 // ---------- home ----------
 function renderHome() {
+  $("#profile-nudge").hidden = profileDone();
   const anns = [...S.announcements].sort((a, b) => (b.pinned - a.pinned) || (b.created_at > a.created_at ? 1 : -1));
   $("#ann-list").innerHTML = anns.map((a) => `<div class="card${a.pinned ? " pinned" : ""}"><div class="meta">${a.pinned ? "PINNED · " : ""}${esc(nameOf(a.author_id))} · ${fmt(a.created_at)}</div><h3>${esc(a.title)}</h3><div>${esc(a.body).replace(/\n/g, "<br>")}</div></div>`).join("") || `<p class="muted">No announcements yet.</p>`;
 
@@ -140,7 +151,7 @@ function renderHome() {
   if (unread.length) { const now = new Date().toISOString(); unread.forEach((m) => { db.update("messages", { id: m.id }, { read_at: now }); m.read_at = now; }); }
 
   const fb = S.feedback || [];
-  $("#fb-admin").hidden = me.access_level !== "admin" || !fb.length;
+  $("#fb-admin").hidden = !isAdmin() || !fb.length;
   $("#fb-list").innerHTML = fb.map((f) => `<div class="card${f.status === "new" ? " unread" : ""}"><div class="meta">${esc(nameOf(f.person_id))} · ${fmt(f.created_at)} · on ${esc(f.page || "")}</div>
     <div>${esc(f.body).replace(/\n/g, "<br>")}</div>${f.status === "new" ? `<div><button class="small ghost" data-fbdone="${f.id}">Mark handled</button></div>` : `<div class="meta">${esc(f.status)}</div>`}</div>`).join("");
   $("#fb-list").querySelectorAll("[data-fbdone]").forEach((b) => (b.onclick = async () => {
@@ -298,6 +309,51 @@ $("#skill-q").onkeydown = (e) => {
   if (e.key === "Escape") { $("#skill-q").value = ""; skillFilter = null; renderPeople(); }
 };
 
+// ---------- your profile ----------
+const profileDone = () => !!(me.profile_completed_at || person(me.id)?.profile_completed_at);
+let prSkills = [];
+function renderProfile() {
+  const p = person(me.id) || me;
+  $("#welcome").hidden = profileDone();
+  const roles = S.memberships.filter((m) => m.person_id === me.id)
+    .map((m) => `${esc(S.bodies.find((b) => b.id === m.body_id)?.name)}${m.role ? ": " + esc(m.role) : ""}${m.status === "pending" ? " (pending)" : ""}`).join("<br>") || "None yet";
+  $("#profile-fixed").innerHTML = `<dl><dt>Name</dt><dd>${esc(p.name)}</dd><dt>Email</dt><dd>${esc(p.email || "")}</dd>
+    <dt>Roles</dt><dd>${roles}</dd><dt>Access</dt><dd>${esc(me.access_level)}</dd></dl>
+    <p class="muted" style="margin-top:8px">Name, email, roles and access are set by Ben. Ask him to change them.</p>`;
+  $("#pr-hours").value = p.hours_per_week ?? ""; $("#pr-avail").value = p.availability_notes || ""; $("#pr-notes").value = p.notes || "";
+  prSkills = S.skills.filter((s) => s.person_id === me.id).map((s) => ({ skill: s.skill, level: s.level }));
+  renderPrSkills(); $("#pr-msg").textContent = "";
+  $("#pr-save").textContent = profileDone() ? "Save profile" : "Save and continue";
+}
+function renderPrSkills() {
+  $("#pr-skill-chips").innerHTML = prSkills.map((s, i) => `<span class="chip-x">${esc(s.skill)}${s.level ? " · " + s.level : ""}<button type="button" data-rmp="${i}" aria-label="Remove ${esc(s.skill)}">×</button></span>`).join("");
+  $("#pr-skill-chips").querySelectorAll("[data-rmp]").forEach((b) => (b.onclick = () => { prSkills.splice(+b.dataset.rmp, 1); renderPrSkills(); }));
+}
+function addPrSkill() {
+  const skill = $("#pr-skill").value.trim().toLowerCase().replace(/[\s_]+/g, "-"); if (!skill) return;
+  prSkills = prSkills.filter((s) => s.skill !== skill).concat({ skill, level: $("#pr-skill-level").value ? +$("#pr-skill-level").value : null });
+  $("#pr-skill").value = ""; $("#pr-skill-level").value = ""; $("#pr-msg").textContent = ""; renderPrSkills();
+}
+$("#pr-skill").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addPrSkill(); } };
+$("#pr-hours").oninput = () => ($("#pr-msg").textContent = "");
+$("#nudge-go").onclick = () => tab("profile");
+$("#profile-form").onsubmit = async (e) => {
+  e.preventDefault(); addPrSkill();
+  const hours = $("#pr-hours").value;
+  if (hours === "" || +hours < 0 || +hours > 80) { $("#pr-msg").textContent = "Enter the hours per week you can give (0–80)."; return; }
+  if (!prSkills.length) { $("#pr-msg").textContent = "Add at least one skill."; return; }
+  const first = !profileDone();
+  $("#pr-save").disabled = true;
+  try {
+    const p = await db.saveProfile(me, { hours_per_week: hours, availability_notes: $("#pr-avail").value.trim(), notes: $("#pr-notes").value.trim(), skills: prSkills });
+    const fresh = await db.session(); S = fresh.tables;
+    if (fresh.me.caps) S.capabilities = [...S.capabilities, ...fresh.me.caps.map((action) => ({ level: me.access_level, action }))];
+    me.profile_completed_at = p.profile_completed_at; fillLists();
+    if (first) tab("home"); else { renderProfile(); $("#pr-msg").textContent = ""; $("#pr-save").textContent = "Saved"; setTimeout(() => ($("#pr-save").textContent = "Save profile"), 1500); }
+  } catch (x) { $("#pr-msg").textContent = "Couldn't save: " + x.message; }
+  finally { $("#pr-save").disabled = false; }
+};
+
 // ---------- add / edit people ----------
 let editing = null, pfSkills = [];
 function openPerson(pid) {
@@ -364,7 +420,7 @@ $("#fb-form").onsubmit = async (e) => {
   if (!body) { $("#fb-msg").textContent = "Write something first."; return; }
   try {
     const r = await db.insert("feedback", { body, page: location.hash.slice(1) || "home" });
-    if (me.access_level === "admin") (S.feedback ||= []).unshift(r);
+    if (isAdmin()) (S.feedback ||= []).unshift(r);
     $("#fb-dialog").close(); if (location.hash === "#home" || !location.hash) renderHome();
   } catch (x) { $("#fb-msg").textContent = "Couldn't send: " + x.message; }
 };

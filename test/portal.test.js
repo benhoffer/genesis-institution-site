@@ -10,12 +10,14 @@ import logout from "../api/auth/logout.js";
 import data from "../api/data.js";
 import write from "../api/write.js";
 import personApi from "../api/person.js";
+import profileApi from "../api/profile.js";
 
 const SEED = process.env.SEED || `${process.env.HOME}/work/projects/genesis-501c3/02_governance/org/seed.sql`;
 const pg = new PGlite();
 await pg.exec(fs.readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));
 await pg.exec(fs.readFileSync(SEED, "utf8"));
 await pg.exec(`update people set email = 'ben@test' where id = 'hoffer_b';
+               update people set email = 'stroud@test' where id = 'stroud_b';
                update people set email = 'jett@test', access_level = 'volunteer' where id = 'elin_j';`);
 setQuery(async (t, p) => (await pg.query(t, p)).rows);
 
@@ -46,7 +48,7 @@ assert.equal((await call(data)).code, 401);
 
 const ben = await signIn("ben@test"), jett = await signIn("jett@test");
 const d = (await call(data, { cookie: ben })).body;
-assert.equal(d.me.access_level, "admin");
+assert.equal(d.me.access_level, "owner");
 assert.ok(d.tables.people.length >= 12 && d.tables.projects.length >= 16);
 assert.equal((await call(data, { cookie: jett })).body.tables.people.find((p) => p.id === "hoffer_b").email, null, "emails hidden from non-admins");
 
@@ -102,6 +104,19 @@ assert.equal((await w(jett, { table: "feedback", op: "insert", row: { body: "Tab
 assert.equal((await call(data, { cookie: jett })).body.tables.feedback.length, 0);
 assert.equal((await call(data, { cookie: ben })).body.tables.feedback[0].body, "Tabs are confusing");
 assert.equal((await w(jett, { table: "feedback", op: "update", id: (await call(data, { cookie: ben })).body.tables.feedback[0].id, patch: { status: "x" } })).code, 403);
+// only the owner edits people; admins (Stroud) can't
+const stroud = await signIn("stroud@test");
+assert.equal((await addP(stroud, { person: { name: "Someone" } })).code, 403);
+assert.equal((await addP(stroud, { id: "stroud_b", person: { name: "Ben Stroud", email: "stroud@test", access_level: "owner" } })).code, 403);
+// self-service profile: own hours/skills only, can't touch role or access
+const prof = (cookie, body) => call(profileApi, { method: "POST", cookie, body });
+assert.equal((await prof(ac, { hours_per_week: 5, skills: [] })).code, 400);
+const pr = await prof(ac, { hours_per_week: 8, availability_notes: "evenings", skills: [{ skill: "Political Theory", level: 3 }], access_level: "owner", name: "Hacker" });
+assert.equal(pr.code, 200); assert.equal(pr.body.access_level, "member"); assert.equal(pr.body.name, "Addison Wanner"); assert.ok(pr.body.profile_completed_at);
+const ad = (await call(data, { cookie: ac })).body;
+assert.ok(ad.me.profile_completed_at);
+assert.ok(ad.tables.skills.some((x) => x.person_id === "wanner_a" && x.skill === "political-theory" && x.level === 3));
+assert.equal((await call(write, { method: "POST", cookie: ac, body: { table: "memberships", op: "insert", row: { person_id: "wanner_a", body_id: "staff" } } })).code, 400);
 // logout kills the session
 await call(logout, { method: "POST", cookie: jett });
 assert.equal((await call(data, { cookie: jett })).code, 401);

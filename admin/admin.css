@@ -90,8 +90,14 @@ fieldset { border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px 
 legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .body-row { display: grid; grid-template-columns: 170px 1fr 110px; gap: 8px; align-items: center; margin-top: 6px; }
 .body-row select, .body-row input[type=text] { font-size: 14px; padding: 4px 8px; }
-#pf-skill-level { width: auto; border: 0; background: none; font: 13px var(--sans); }
+#pf-skill-level, #pr-skill-level { width: auto; border: 0; background: none; font: 13px var(--sans); }
 
 .fb-button { position: sticky; float: right; bottom: 16px; margin: 0 16px 16px 0; background: var(--paper-2); color: var(--ink-soft); border: 1px solid var(--rule); font-weight: 400; font-size: 12px; padding: 6px 12px; opacity: .85; }
 .fb-button:hover { opacity: 1; color: var(--ink); }
 #fb-form { display: grid; gap: 10px; }
+
+.welcome { border: 2px solid var(--gold); background: #fbf3e0; }
+#profile-form label:not(.inline) { display: grid; gap: 4px; font: 13px var(--sans); color: var(--ink-soft); }
+#profile-fixed dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; font-size: 16px; }
+#profile-fixed dt { font: 13px var(--sans); color: var(--ink-soft); padding-top: 3px; }
+#who .me-link { background: none; border: 0; color: var(--cream); text-decoration: underline; text-underline-offset: 3px; padding: 0; font: 13px var(--sans); cursor: pointer; }

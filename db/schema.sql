@@ -11,6 +11,7 @@ create table people (
   name text not null,
   email text unique,
   access_level text not null default 'volunteer' references access_levels(level),
+  profile_completed_at timestamptz,
   hours_per_week numeric,
   availability_notes text,
   notes text

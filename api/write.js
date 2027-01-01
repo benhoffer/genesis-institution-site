@@ -1,6 +1,6 @@
 // POST {table, op: "insert"|"update", row | id+patch}: every write goes through here.
 // The rules below are the permission model; keep them in step with the capabilities table.
-import { q, requireUser, can, fail } from "./_lib.js";
+import { q, requireUser, can, isAdmin, fail } from "./_lib.js";
 
 // per table: columns a client may set, who may insert, and what an update may touch
 const RULES = {
@@ -33,7 +33,7 @@ const RULES = {
   feedback: {
     cols: ["page", "body", "status"],
     insert: (u, row) => row.body?.trim() && { person_id: u.id, status: "new" },
-    update: (u) => u.access_level === "admin" && ["status"],
+    update: (u) => isAdmin(u) && ["status"],
   },
   documents: {
     cols: ["title", "signer_ids", "status", "note"],
