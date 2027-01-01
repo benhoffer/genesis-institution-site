@@ -22,8 +22,11 @@ function demoDb(seed) {
     },
     insert: async (t, row) => { const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r); return r; },
     update: async (t, m, patch) => { (T[t] || []).filter((r) => match(r, m)).forEach((r) => Object.assign(r, patch)); },
-    upload: async (file) => { const k = uid(); files[k] = file; return "https://demo.public.blob.vercel-storage.com/" + k; },
-    download: (doc) => { const f = files[T.documents.find((d) => d.id === doc.id)?.storage_path?.split("/").pop()]; f ? window.open(URL.createObjectURL(f)) : alert("Demo file not available."); },
+    upload: async (file, meta, me) => {
+      const r = { id: uid(), created_at: new Date().toISOString(), uploaded_by: me.id, ...meta };
+      files[r.id] = file; (T.documents ||= []).push(r); return r;
+    },
+    download: (doc) => { const f = files[doc.id]; f ? window.open(URL.createObjectURL(f)) : alert("Demo file not available."); },
     requestLink: async () => ({ ok: true }),
     signOut: async () => location.reload(),
   };
@@ -40,9 +43,13 @@ function apiDb() {
     session: async () => { try { return await call("/api/data"); } catch (e) { if (e.status === 401) return null; throw e; } },
     insert: (table, row) => call("/api/write", { table, op: "insert", row }),
     update: (table, m, patch) => call("/api/write", { table, op: "update", id: m.id ?? m.skill, patch }),
-    upload: async (file) => {
-      const { upload } = await import("https://esm.sh/@vercel/blob@1.1.1/client");
-      return (await upload(file.name, file, { access: "public", handleUploadUrl: "/api/upload" })).url;
+    upload: async (file, meta) => {
+      const qs = new URLSearchParams({ title: meta.title, status: meta.status, signers: meta.signer_ids.join(",") });
+      const r = await fetch("/api/upload?" + qs, { method: "POST", body: file,
+        headers: { "Content-Type": file.type || "application/octet-stream", "x-filename": encodeURIComponent(file.name) } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || (r.status === 413 ? "File too large (limit 4.5 MB)" : r.statusText));
+      return j;
     },
     download: (doc) => window.open("/api/file?id=" + encodeURIComponent(doc.id)),
     requestLink: (email) => call("/api/auth/request", { email }),
@@ -318,9 +325,8 @@ $("#doc-form").onsubmit = async (e) => {
   if (!addSigner()) return;
   try {
     $("#doc-msg").textContent = "Uploading…";
-    const url = await db.upload(file);
-    const r = await db.insert("documents", { title: $("#doc-title").value, storage_path: url, uploaded_by: me.id,
-      status: slug($("#doc-status").value) || "reference", signer_ids: signers.slice() });
+    if (file.size > 4.5 * 1024 * 1024) { $("#doc-msg").textContent = "File too large: the limit is 4.5 MB."; return; }
+    const r = await db.upload(file, { title: $("#doc-title").value, status: slug($("#doc-status").value) || "reference", signer_ids: signers.slice() }, me);
     S.documents.push(r); e.target.reset(); signers.length = 0; $("#doc-msg").textContent = "Uploaded."; renderPaperwork();
   } catch (err) { $("#doc-msg").textContent = "Upload failed: " + err.message; }
 };

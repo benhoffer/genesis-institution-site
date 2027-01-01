@@ -1,15 +1,18 @@
-// GET ?id=<document id>: stream a paperwork file to a signed-in member. The storage address stays server-side.
-import { q, requireUser, fail } from "./_lib.js";
+// GET ?id=<document id>: stream a paperwork file to a signed-in member.
+import { get } from "@vercel/blob";
+import { q, requireUser, fail, blobAuth } from "./_lib.js";
+import { Readable } from "node:stream";
 
 export default async function handler(req, res) {
   const u = await requireUser(req, res); if (!u) return;
   const [d] = await q(`select title, storage_path from documents where id = $1`, [req.query?.id]);
   if (!d) return fail(res, 404, "Not found");
-  const r = await fetch(d.storage_path);
-  if (!r.ok) return fail(res, 502, "File unavailable");
-  const ext = (d.storage_path.split("?")[0].match(/\.[a-z0-9]{1,5}$/i) || [""])[0];
-  res.setHeader("Content-Type", r.headers.get("content-type") || "application/octet-stream");
+  const r = await get(d.storage_path, { access: "private", ...blobAuth(req) }).catch((e) => { console.error(e); return null; });
+  if (!r?.stream) return fail(res, 502, "File unavailable");
+  const ext = (d.storage_path.match(/\.[a-z0-9]{1,5}$/i) || [""])[0].replace(/-[A-Za-z0-9]+(?=\.)/, "");
+  res.setHeader("Content-Type", r.blob.contentType || "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename="${d.title.replace(/[^\w .-]+/g, "_")}${ext}"`);
   res.setHeader("Cache-Control", "private, no-store");
-  res.status(200).send(Buffer.from(await r.arrayBuffer()));
+  res.statusCode = 200;
+  Readable.fromWeb(r.stream).pipe(res);
 }

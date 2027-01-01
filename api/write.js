@@ -2,8 +2,6 @@
 // The rules below are the permission model; keep them in step with the capabilities table.
 import { q, requireUser, can, fail } from "./_lib.js";
 
-const BLOB_HOST = /^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com\//;
-
 // per table: columns a client may set, who may insert, and what an update may touch
 const RULES = {
   announcements: {
@@ -33,8 +31,8 @@ const RULES = {
     update: (u, old) => old.recipient_id === u.id && ["read_at"],
   },
   documents: {
-    cols: ["title", "storage_path", "signer_ids", "status", "note"],
-    insert: (u, row) => can(u, "document.upload") && BLOB_HOST.test(row.storage_path || "") && { uploaded_by: u.id },
+    cols: ["title", "signer_ids", "status", "note"],
+    insert: () => false, // uploads create documents via /api/upload
     update: (u) => can(u, "document.manage") && ["title", "status", "signer_ids", "note"],
   },
 };

@@ -41,3 +41,10 @@ export async function requireUser(req, res) {
   return u;
 }
 export function fail(res, code, msg) { res.status(code).json({ error: msg }); }
+
+// Vercel Blob credentials: a read-write token if set, else the project's OIDC token with BLOB_STORE_ID.
+export function blobAuth(req) {
+  if (process.env.BLOB_READ_WRITE_TOKEN) return { token: process.env.BLOB_READ_WRITE_TOKEN };
+  const oidcToken = req.headers["x-vercel-oidc-token"] || process.env.VERCEL_OIDC_TOKEN;
+  return oidcToken ? { oidcToken, storeId: process.env.BLOB_STORE_ID } : {};
+}

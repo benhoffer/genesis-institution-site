@@ -66,11 +66,8 @@ const msg = (await w(ben, { table: "messages", op: "insert", row: { recipient_id
 assert.equal(msg.sender_id, "hoffer_b");
 assert.equal((await w(ben, { table: "messages", op: "update", id: msg.id, patch: { read_at: "x" } })).code, 403);
 assert.ok((await w(jett, { table: "messages", op: "update", id: msg.id, patch: { read_at: "x" } })).body.read_at);
-// documents: only blob URLs, never returned
-assert.equal((await w(jett, { table: "documents", op: "insert", row: { title: "t", storage_path: "https://evil.example/x" } })).code, 403);
-const doc = await w(jett, { table: "documents", op: "insert", row: { title: "COI form", storage_path: "https://abc123.public.blob.vercel-storage.com/coi-x.pdf", status: "to_sign" } });
-assert.equal(doc.code, 200); assert.equal(doc.body.storage_path, undefined);
-assert.ok(!JSON.stringify((await call(data, { cookie: ben })).body).includes("blob.vercel-storage"));
+// documents can't be created through /api/write (only /api/upload)
+assert.equal((await w(jett, { table: "documents", op: "insert", row: { title: "t", storage_path: "x" } })).code, 403);
 // unknown tables / columns
 assert.equal((await w(ben, { table: "sessions", op: "insert", row: {} })).code, 400);
 const sneaky = (await w(ben, { table: "announcements", op: "insert", row: { title: "Hi", author_id: "elin_j", "id; drop table people": 1 } })).body;
