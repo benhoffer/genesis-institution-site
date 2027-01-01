@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/admin.css?v=3" />
+  <link rel="stylesheet" href="/admin/admin.css?v=4" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
 </head>
 <body>
@@ -56,6 +56,7 @@
           <div id="inbox"></div>
           <h2>Your tasks</h2>
           <div id="my-tasks"></div>
+          <div id="fb-admin" hidden><h2>Portal feedback</h2><div id="fb-list"></div></div>
         </div>
       </div>
     </section>
@@ -131,6 +132,17 @@
   </dialog>
   <datalist id="dl-levels"></datalist>
 
+  <button id="fb-open" class="fb-button" hidden>Feedback</button>
+  <dialog id="fb-dialog">
+    <form id="fb-form" novalidate>
+      <h3>Feedback on the portal</h3>
+      <p class="muted">What's confusing, broken or missing? It goes to Ben.</p>
+      <textarea id="fb-body" rows="5" aria-describedby="fb-msg"></textarea>
+      <p id="fb-msg" class="err" aria-live="polite"></p>
+      <div class="row-end"><button type="button" class="ghost" id="fb-cancel">Cancel</button><button type="submit">Send</button></div>
+    </form>
+  </dialog>
+
   <dialog id="note-dialog">
     <form method="dialog" id="note-form">
       <h3 id="note-to"></h3>
@@ -141,6 +153,6 @@
   </dialog>
 
   <script>if (["localhost","127.0.0.1"].includes(location.hostname)) document.write('<script src="/admin/demo-data.js"><\/script>')</script>
-  <script type="module" src="/admin/admin.js?v=5"></script>
+  <script type="module" src="/admin/admin.js?v=6"></script>
 </body>
 </html>

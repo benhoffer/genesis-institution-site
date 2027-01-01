@@ -89,6 +89,19 @@ assert.equal((await addP(ben, { person: { name: "Dup", email: "maya@test.org" } 
 assert.equal((await addP(ben, { id: "rivera_m", person: { name: "Maya Rivera", email: "maya@test.org", access_level: "root" } })).code, 400);
 const ed = await addP(ben, { id: "rivera_m", person: { name: "Maya Rivera", email: "maya@test.org", access_level: "staff", hours_per_week: 6 }, memberships: [], skills: [] });
 assert.equal(ed.body.person.access_level, "staff");
+// project visibility: jett (volunteer, not board) sees only projects he owns or has tasks on
+const jd = (await call(data, { cookie: jett })).body.tables;
+assert.ok(jd.projects.length >= 1 && jd.projects.length < 16, "volunteer sees a subset");
+assert.ok(jd.projects.every((p) => p.owner_id === "elin_j" || jd.tasks.some((t) => t.project_id === p.id && t.assignee_id === "elin_j")));
+assert.ok((await call(data, { cookie: ben })).body.tables.projects.length >= 17, "admin sees all");
+const addison = await addP(ben, { id: "wanner_a", person: { name: "Addison Wanner", email: "addison@test.org", access_level: "member" }, memberships: [{ body_id: "board", role: "Director", status: "active" }], skills: [], invite: true });
+const ac = (await call(verify, { query: { t: new URL(addison.body.invited.devLink).searchParams.get("t") } })).headers["set-cookie"].split(";")[0];
+assert.ok((await call(data, { cookie: ac })).body.tables.projects.length >= 17, "board members see all");
+// feedback: anyone sends, only admins read
+assert.equal((await w(jett, { table: "feedback", op: "insert", row: { body: "Tabs are confusing", page: "projects", person_id: "hoffer_b" } })).body.person_id, "elin_j");
+assert.equal((await call(data, { cookie: jett })).body.tables.feedback.length, 0);
+assert.equal((await call(data, { cookie: ben })).body.tables.feedback[0].body, "Tabs are confusing");
+assert.equal((await w(jett, { table: "feedback", op: "update", id: (await call(data, { cookie: ben })).body.tables.feedback[0].id, patch: { status: "x" } })).code, 403);
 // logout kills the session
 await call(logout, { method: "POST", cookie: jett });
 assert.equal((await call(data, { cookie: jett })).code, 401);

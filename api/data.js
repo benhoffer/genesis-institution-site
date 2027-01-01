@@ -1,7 +1,7 @@
 // GET: everything the signed-in person may read, in one response.
 import { q, requireUser } from "./_lib.js";
 
-const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "projects", "tasks", "announcements"];
+const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "announcements"];
 
 export default async function handler(req, res) {
   const u = await requireUser(req, res); if (!u) return;
@@ -9,6 +9,19 @@ export default async function handler(req, res) {
   await Promise.all(SHARED.map(async (t) => { tables[t] = await q(`select * from ${t}`); }));
   const admin = u.access_level === "admin";
   tables.people = (await q(`select * from people order by name`)).map((p) => (admin || p.id === u.id ? p : { ...p, email: null }));
+  // projects: admins, active board members and anyone with project.view_all see everything;
+  // everyone else sees the projects they own or have a task on
+  const [board] = await q(`select 1 from memberships where person_id = $1 and body_id = 'board' and status = 'active'`, [u.id]);
+  if (admin || board || u.caps.has("project.view_all")) {
+    tables.projects = await q(`select * from projects`);
+    tables.tasks = await q(`select * from tasks`);
+  } else {
+    tables.projects = await q(`select * from projects p where p.owner_id = $1
+      or exists (select 1 from tasks t where t.project_id = p.id and t.assignee_id = $1)`, [u.id]);
+    tables.tasks = await q(`select t.* from tasks t join projects p on p.id = t.project_id where p.owner_id = $1
+      or exists (select 1 from tasks t2 where t2.project_id = p.id and t2.assignee_id = $1)`, [u.id]);
+  }
+  tables.feedback = admin ? await q(`select * from feedback order by created_at desc`) : [];
   tables.messages = await q(`select * from messages where sender_id = $1 or recipient_id = $1 order by created_at`, [u.id]);
   // file addresses never leave the server; downloads go through /api/file
   tables.documents = await q(`select id, title, uploaded_by, signer_ids, status, note, created_at from documents order by created_at desc`);

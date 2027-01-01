@@ -11,7 +11,7 @@ const RULES = {
   },
   projects: {
     cols: ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
-    insert: (u, row) => (can(u, "project.create") || (can(u, "project.propose") && row.status === "proposed")) && {},
+    insert: (u, row) => can(u, "project.create") ? {} : can(u, "project.propose") && row.status === "proposed" && { owner_id: u.id },
     update: (u) => can(u, "project.edit") && ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
   },
   tasks: {
@@ -29,6 +29,11 @@ const RULES = {
     cols: ["recipient_id", "body"],
     insert: (u, row) => row.recipient_id && row.body?.trim() && { sender_id: u.id },
     update: (u, old) => old.recipient_id === u.id && ["read_at"],
+  },
+  feedback: {
+    cols: ["page", "body", "status"],
+    insert: (u, row) => row.body?.trim() && { person_id: u.id, status: "new" },
+    update: (u) => u.access_level === "admin" && ["status"],
   },
   documents: {
     cols: ["title", "signer_ids", "status", "note"],

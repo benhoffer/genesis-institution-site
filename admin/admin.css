@@ -91,3 +91,7 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .body-row { display: grid; grid-template-columns: 170px 1fr 110px; gap: 8px; align-items: center; margin-top: 6px; }
 .body-row select, .body-row input[type=text] { font-size: 14px; padding: 4px 8px; }
 #pf-skill-level { width: auto; border: 0; background: none; font: 13px var(--sans); }
+
+.fb-button { position: sticky; float: right; bottom: 16px; margin: 0 16px 16px 0; background: var(--paper-2); color: var(--ink-soft); border: 1px solid var(--rule); font-weight: 400; font-size: 12px; padding: 6px 12px; opacity: .85; }
+.fb-button:hover { opacity: 1; color: var(--ink); }
+#fb-form { display: grid; gap: 10px; }

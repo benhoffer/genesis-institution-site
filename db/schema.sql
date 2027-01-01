@@ -90,3 +90,13 @@ create table sessions (
   expires_at timestamptz not null,
   created_at timestamptz default now()
 );
+
+-- feedback on the portal itself (admins read it)
+create table feedback (
+  id uuid primary key default gen_random_uuid(),
+  person_id text references people(id) on delete set null,
+  page text,
+  body text not null,
+  status text not null default 'new',
+  created_at timestamptz default now()
+);

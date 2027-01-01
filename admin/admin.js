@@ -84,7 +84,7 @@ async function boot() {
   whoBar(me.name + (db.demo ? " (demo)" : ""));
   document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
   fillLists();
-  $("#tabs").hidden = false;
+  $("#tabs").hidden = false; $("#fb-open").hidden = false;
   tab(location.hash.slice(1) || "home");
 }
 
@@ -138,6 +138,15 @@ function renderHome() {
   $("#inbox").querySelectorAll("[data-reply]").forEach((b) => (b.onclick = () => openNote(b.dataset.reply)));
   const unread = inbox.filter((m) => !m.read_at);
   if (unread.length) { const now = new Date().toISOString(); unread.forEach((m) => { db.update("messages", { id: m.id }, { read_at: now }); m.read_at = now; }); }
+
+  const fb = S.feedback || [];
+  $("#fb-admin").hidden = me.access_level !== "admin" || !fb.length;
+  $("#fb-list").innerHTML = fb.map((f) => `<div class="card${f.status === "new" ? " unread" : ""}"><div class="meta">${esc(nameOf(f.person_id))} · ${fmt(f.created_at)} · on ${esc(f.page || "")}</div>
+    <div>${esc(f.body).replace(/\n/g, "<br>")}</div>${f.status === "new" ? `<div><button class="small ghost" data-fbdone="${f.id}">Mark handled</button></div>` : `<div class="meta">${esc(f.status)}</div>`}</div>`).join("");
+  $("#fb-list").querySelectorAll("[data-fbdone]").forEach((b) => (b.onclick = async () => {
+    await db.update("feedback", { id: b.dataset.fbdone }, { status: "handled" });
+    S.feedback.find((f) => f.id === b.dataset.fbdone).status = "handled"; renderHome();
+  }));
 
   const mine = S.tasks.filter((t) => t.assignee_id === me.id && t.status !== "done");
   $("#my-tasks").innerHTML = mine.map((t) => taskRow(t, true)).join("") || `<p class="muted">Nothing assigned.</p>`;
@@ -343,6 +352,21 @@ $("#person-form").onsubmit = async (e) => {
     if (inv) alert(inv.sent ? `Saved. Sign-in link emailed to ${email}.` : inv.devLink ? `Saved. No mail service here; their link: ${inv.devLink}` : "Saved, but the email didn't send. They can still request a link at /admin.");
   } catch (x) { $("#pf-msg").textContent = "Couldn't save: " + x.message; }
   finally { $("#pf-save").disabled = false; }
+};
+
+// ---------- feedback ----------
+$("#fb-open").onclick = () => { $("#fb-body").value = ""; $("#fb-msg").textContent = ""; $("#fb-dialog").showModal(); };
+$("#fb-cancel").onclick = () => $("#fb-dialog").close();
+$("#fb-body").oninput = () => ($("#fb-msg").textContent = "");
+$("#fb-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const body = $("#fb-body").value.trim();
+  if (!body) { $("#fb-msg").textContent = "Write something first."; return; }
+  try {
+    const r = await db.insert("feedback", { body, page: location.hash.slice(1) || "home" });
+    if (me.access_level === "admin") (S.feedback ||= []).unshift(r);
+    $("#fb-dialog").close(); if (location.hash === "#home" || !location.hash) renderHome();
+  } catch (x) { $("#fb-msg").textContent = "Couldn't send: " + x.message; }
 };
 
 function openNote(pid) {
