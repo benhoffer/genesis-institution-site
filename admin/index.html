@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Members · Genesis Institute</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/admin/admin.css?v=1" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><span class="ring"></span>Genesis Institute</a>
+    <nav id="tabs" hidden>
+      <button data-tab="home">Home</button>
+      <button data-tab="projects">Projects</button>
+      <button data-tab="people">People</button>
+      <button data-tab="paperwork">Paperwork</button>
+    </nav>
+    <div id="who"></div>
+  </header>
+
+  <main class="wrap">
+    <section id="login" hidden>
+      <h1>Members</h1>
+      <p>Enter your email and we'll send you a sign-in link. Only people Genesis has added can sign in.</p>
+      <form id="login-form">
+        <input type="email" id="login-email" required placeholder="you@example.org" aria-describedby="login-msg" />
+        <button type="submit">Send link</button>
+      </form>
+      <p id="login-msg" class="muted" aria-live="polite"></p>
+    </section>
+
+    <section id="denied" hidden>
+      <h1>Not on the list</h1>
+      <p>You're signed in, but this email isn't in the Genesis directory. Ask an admin to add it.</p>
+    </section>
+
+    <section id="view-home" class="view" hidden>
+      <div class="cols">
+        <div>
+          <h2>Announcements</h2>
+          <form id="ann-form" class="admin-only card" hidden>
+            <input id="ann-title" placeholder="Title" required />
+            <textarea id="ann-body" rows="3" placeholder="Announcement"></textarea>
+            <label class="inline"><input type="checkbox" id="ann-pin" /> Pin</label>
+            <button type="submit">Post</button>
+          </form>
+          <div id="ann-list"></div>
+        </div>
+        <div>
+          <h2>Notes for you</h2>
+          <div id="inbox"></div>
+          <h2>Your tasks</h2>
+          <div id="my-tasks"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-projects" class="view" hidden>
+      <div class="filters" id="proj-filters"></div>
+      <form id="proj-form" class="admin-only card" hidden>
+        <input id="proj-name" placeholder="Project name" required />
+        <select id="proj-kind"><option>research</option><option>operations</option><option>workflow</option></select>
+        <select id="proj-status"><option>idea</option><option>scoped</option><option>pitched</option><option>funded</option><option>active</option><option>done</option><option>declined</option></select>
+        <textarea id="proj-desc" rows="2" placeholder="Description"></textarea>
+        <button type="submit">Add project</button>
+      </form>
+      <div id="proj-list"></div>
+    </section>
+
+    <section id="view-people" class="view" hidden>
+      <div class="bodies" id="bodies"></div>
+      <p class="muted" id="people-sum"></p>
+      <div id="people-list"></div>
+    </section>
+
+    <section id="view-paperwork" class="view" hidden>
+      <form id="doc-form" class="card">
+        <input id="doc-title" placeholder="Title" required />
+        <input id="doc-file" type="file" required />
+        <select id="doc-status"><option value="reference">Reference</option><option value="to_sign">To sign</option><option value="signed">Signed copy</option></select>
+        <select id="doc-signers" multiple title="Who needs to sign"></select>
+        <button type="submit">Upload</button>
+        <p id="doc-msg" class="muted" aria-live="polite"></p>
+      </form>
+      <div id="doc-list"></div>
+    </section>
+  </main>
+
+  <dialog id="note-dialog">
+    <form method="dialog" id="note-form">
+      <h3 id="note-to"></h3>
+      <textarea id="note-body" rows="5" required placeholder="Write a note. They'll see it when they sign in." aria-describedby="note-msg"></textarea>
+      <p id="note-msg" class="muted" aria-live="polite"></p>
+      <div class="row-end"><button value="cancel" formnovalidate class="ghost">Cancel</button><button id="note-send" value="send">Send</button></div>
+    </form>
+  </dialog>
+
+  <script src="/admin/config.js?v=1"></script>
+  <script src="/admin/demo-data.js" onerror="void 0"></script>
+  <script type="module" src="/admin/admin.js?v=1"></script>
+</body>
+</html>
