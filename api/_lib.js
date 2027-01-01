@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 let driver = null;
 export function setQuery(fn) { driver = fn; }
 export async function q(text, params = []) {
-  if (!driver) { const sql = neon(process.env.DATABASE_URL); driver = (t, p) => sql.query(t, p); }
+  if (!driver) { const sql = neon(process.env.DATABASE_URL || process.env.STORAGE_DATABASE_URL); driver = (t, p) => sql.query(t, p); }
   return driver(text, params);
 }
 

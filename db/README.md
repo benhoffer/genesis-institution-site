@@ -3,7 +3,7 @@
 Pages: `admin/` (static). Server: `api/` (Vercel functions). Database: Neon Postgres. Files: Vercel Blob.
 
 ## One-time setup (Vercel dashboard → this project)
-1. **Storage → Create → Neon (Postgres).** Connect it to this project. Vercel adds `DATABASE_URL` itself.
+1. **Storage → Create → Neon (Postgres).** Connect it to this project. Vercel adds `STORAGE_DATABASE_URL` (or `DATABASE_URL`) itself. Done 2027-01-01: Neon project still-wind-26241546, schema and seed loaded.
 2. **Neon SQL editor:** run `db/schema.sql`, then `seed.sql` from the private repo (`genesis-501c3/02_governance/org/`, built by `build-seed.py`).
 3. **Add emails** (Neon SQL editor), one line per person:
    `update people set email = 'name@example.org' where id = 'hoffer_b';`
