@@ -16,7 +16,7 @@ function demoDb(seed) {
   const match = (r, m) => Object.entries(m).every(([k, v]) => r[k] === v);
   return {
     demo: true,
-    email: async () => seed.people.find((p) => p.is_admin)?.email || "demo",
+    email: async () => seed.people.find((p) => p.access_level === "admin")?.email || "demo",
     all: async (t) => structuredClone(T[t] || []),
     insert: async (t, row) => { const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r); return r; },
     update: async (t, m, patch) => { (T[t] || []).filter((r) => match(r, m)).forEach((r) => Object.assign(r, patch)); },
@@ -52,15 +52,19 @@ async function boot() {
   if (!email) { show("#login"); return; }
   await load();
   me = S.people.find((p) => (p.email || "").toLowerCase() === email.toLowerCase());
+  // demo only: ?as=<person_id>&level=<tier> previews the portal as someone else
+  const qs = new URLSearchParams(location.search);
+  if (db.demo && qs.get("as")) { const p = S.people.find((x) => x.id === qs.get("as")); if (p) me = { ...p, access_level: qs.get("level") || p.access_level }; }
   if (!me) { show("#denied"); whoBar(email); return; }
   whoBar(me.name + (db.demo ? " (demo)" : ""));
-  document.querySelectorAll(".admin-only").forEach((e) => (e.hidden = !me.is_admin));
+  document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
+  fillLists();
   $("#tabs").hidden = false;
   tab(location.hash.slice(1) || "home");
 }
 
 async function load() {
-  const names = ["people", "bodies", "memberships", "skills", "skill_vocabulary", "projects", "tasks", "announcements", "messages", "documents"];
+  const names = ["access_levels", "capabilities", "people", "bodies", "memberships", "skills", "skill_vocabulary", "projects", "tasks", "announcements", "messages", "documents"];
   const rows = await Promise.all(names.map((t) => db.all(t).catch(() => [])));
   names.forEach((t, i) => (S[t] = rows[i]));
 }
@@ -78,6 +82,19 @@ function tab(name) {
   ({ home: renderHome, projects: renderProjects, people: renderPeople, paperwork: renderPaperwork })[name]();
 }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
+// tiered permissions: admins can do everything; other tiers get what `capabilities` lists
+const can = (act) => me?.access_level === "admin" || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
+const slug = (v) => v.trim().toLowerCase().replace(/\s+/g, "_");
+const cls = (v) => String(v || "").replace(/\W+/g, "_");
+const label = (v) => String(v || "").replace(/_/g, " ");
+const PROJECT_STATUSES = ["proposed", "idea", "scoped", "pitched", "funded", "active", "done", "declined"];
+const opts = (vals) => vals.map((v) => `<option value="${esc(v)}">`).join("");
+function fillLists() {
+  $("#dl-people").innerHTML = opts(S.people.map((p) => p.name));
+  $("#dl-skills").innerHTML = opts(S.skill_vocabulary.map((v) => v.skill));
+  $("#dl-status").innerHTML = opts([...new Set([...PROJECT_STATUSES, ...S.projects.map((p) => p.status)])]);
+}
+const byName = (n) => S.people.find((p) => p.name.toLowerCase() === n.trim().toLowerCase());
 const person = (id) => S.people.find((p) => p.id === id);
 const nameOf = (id) => person(id)?.name || "—";
 
@@ -113,22 +130,23 @@ $("#ann-form").onsubmit = async (e) => {
 
 // ---------- projects ----------
 function taskRow(t, showProject) {
-  const canEdit = me.is_admin || t.assignee_id === me.id;
+  const canEdit = can("task.edit_any") || t.assignee_id === me.id;
   const proj = showProject ? ` <span class="muted">· ${esc(S.projects.find((p) => p.id === t.project_id)?.name || "")}</span>` : "";
   const status = canEdit
-    ? `<select data-task="${t.id}">${["open", "in_progress", "done"].map((s) => `<option${s === t.status ? " selected" : ""}>${s}</option>`).join("")}</select>`
-    : `<span class="pill ${t.status}">${t.status}</span>`;
+    ? `<input data-task="${t.id}" list="dl-taskstatus" value="${esc(label(t.status))}" aria-label="Task status" />`
+    : `<span class="pill ${cls(t.status)}">${esc(label(t.status))}</span>`;
   const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned"].filter(Boolean).join(" · ");
   return `<div class="task"><div>${esc(t.description)}${proj}<div class="muted">${esc(meta)}</div></div>${status}</div>`;
 }
 function wireTaskSelects(root) {
   root.querySelectorAll("[data-task]").forEach((s) => (s.onchange = async () => {
-    await db.update("tasks", { id: s.dataset.task }, { status: s.value });
-    S.tasks.find((t) => t.id === s.dataset.task).status = s.value;
+    const v = slug(s.value); if (!v) return;
+    await db.update("tasks", { id: s.dataset.task }, { status: v });
+    S.tasks.find((t) => t.id === s.dataset.task).status = v;
   }));
 }
 function renderProjects() {
-  const kinds = ["all", "research", "operations", "workflow"];
+  const kinds = ["all", ...new Set(["research", "operations", "workflow", ...S.projects.map((p) => p.kind)])];
   $("#proj-filters").innerHTML = kinds.map((k) => `<button class="chip${k === projFilter ? " on" : ""}" data-k="${k}">${k}</button>`).join("");
   $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
   const list = S.projects.filter((p) => projFilter === "all" || p.kind === projFilter);
@@ -136,45 +154,66 @@ function renderProjects() {
     const tasks = S.tasks.filter((t) => t.project_id === p.id);
     const hrs = tasks.filter((t) => t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
     return `<div class="card"><div class="meta">${esc(p.kind)} · owner ${esc(nameOf(p.owner_id))}${hrs ? ` · ${hrs} h/wk open` : ""}</div>
-      <h3>${esc(p.name)} <span class="pill ${p.status}">${p.status}</span></h3>
+      <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span>
+        ${p.status === "proposed" && can("project.edit") ? `<button class="small" data-approve="${p.id}">Approve</button>` : ""}</h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
       <div>${tasks.map((t) => taskRow(t)).join("")}</div>
-      ${me.is_admin ? taskForm(p.id) : ""}</div>`;
+      ${can("task.create") ? taskForm(p.id) : ""}</div>`;
   }).join("") || `<p class="muted">No projects yet.</p>`;
   wireTaskSelects($("#proj-list"));
   $("#proj-list").querySelectorAll("form[data-proj]").forEach((f) => (f.onsubmit = addTask));
-  $("#proj-list").querySelectorAll("select[name=skill]").forEach((s) => (s.onchange = () => suggest(s.form)));
+  $("#proj-list").querySelectorAll("input[name=skill]").forEach((s) => { s.oninput = () => suggest(s.form); suggest(s.form); });
+  $("#proj-list").querySelectorAll("[data-approve]").forEach((b) => (b.onclick = async () => {
+    await db.update("projects", { id: b.dataset.approve }, { status: "idea" });
+    S.projects.find((p) => p.id === b.dataset.approve).status = "idea"; renderProjects();
+  }));
+  const full = can("project.create");
+  $("#proj-status").hidden = !full;
+  $("#proj-note").textContent = full ? "" : "Your project goes in as a proposal. An admin approves it before it joins the agenda.";
+  $("#proj-submit").textContent = full ? "Add project" : "Propose project";
 }
 function taskForm(pid) {
-  const skills = S.skill_vocabulary.map((v) => `<option>${esc(v.skill)}</option>`).join("");
-  return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1fr .6fr .6fr 1.2fr auto;gap:6px;margin-top:8px">
-    <input name="description" placeholder="New task" required /><select name="skill"><option value="">skill</option>${skills}</select>
+  return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1.1fr .6fr .6fr 1.4fr auto;gap:6px;margin-top:8px">
+    <input name="description" placeholder="New task" required />
+    <input name="skill" list="dl-skills" placeholder="Skill: pick or type" />
     <input name="hours" type="number" min="0" step="0.5" placeholder="h/wk" /><input name="weeks" type="number" min="0" placeholder="wks" />
-    <select name="assignee"><option value="">unassigned</option>${S.people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
-    <button class="small">Add</button></form>`;
+    <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: pick or type" /><datalist id="dl-asg-${pid}"></datalist>
+    <button class="small">Add</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
 }
 // committed hours = open tasks assigned to the person
 const committed = (pid) => S.tasks.filter((t) => t.assignee_id === pid && t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
 function suggest(form) {
-  const skill = form.skill.value, sel = form.assignee;
+  const skill = slug(form.skill.value).replace(/_/g, "-");
   const ranked = S.people.map((p) => {
     const sk = S.skills.find((s) => s.person_id === p.id && s.skill === skill);
     const free = p.hours_per_week == null ? null : p.hours_per_week - committed(p.id);
     return { p, sk, free };
   }).sort((a, b) => (!!b.sk - !!a.sk) || ((b.sk?.level || 0) - (a.sk?.level || 0)) || ((b.free ?? -1) - (a.free ?? -1)));
-  sel.innerHTML = `<option value="">unassigned</option>` + ranked.map(({ p, sk, free }) =>
-    `<option value="${p.id}">${esc(p.name)}${sk ? " ✓" + (sk.level ? sk.level : "") : ""}${free != null ? ` · ${free} h free` : ""}</option>`).join("");
+  form.querySelector("datalist").innerHTML = ranked.map(({ p, sk, free }) =>
+    `<option value="${esc(p.name)}" label="${sk ? "has skill" + (sk.level ? " · level " + sk.level : "") : ""}${free != null ? ` · ${free} h free` : ""}">`).join("");
 }
 async function addTask(e) {
-  e.preventDefault(); const f = e.target;
-  const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill: f.skill.value || null,
-    hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: f.assignee.value || null, status: "open" });
-  S.tasks.push(r); renderProjects();
+  e.preventDefault(); const f = e.target, err = f.querySelector(".field-err"); err.textContent = "";
+  let skill = f.skill.value.trim() ? slug(f.skill.value).replace(/_/g, "-") : null;
+  const who = f.assignee.value.trim() ? byName(f.assignee.value) : null;
+  if (f.assignee.value.trim() && !who) { err.textContent = `"${f.assignee.value}" isn't in the directory. Pick a name from the list.`; return; }
+  try {
+    if (skill && !S.skill_vocabulary.some((v) => v.skill === skill)) {
+      if (!can("skill.add")) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
+      S.skill_vocabulary.push(await db.insert("skill_vocabulary", { skill, description: null })); fillLists();
+    }
+    const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill,
+      hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, status: "open" });
+    S.tasks.push(r); renderProjects();
+  } catch (x) { err.textContent = "Couldn't add: " + x.message; }
 }
 $("#proj-form").onsubmit = async (e) => {
   e.preventDefault();
-  const r = await db.insert("projects", { name: $("#proj-name").value, kind: $("#proj-kind").value, status: $("#proj-status").value, description: $("#proj-desc").value, owner_id: me.id });
-  S.projects.push(r); e.target.reset(); renderProjects();
+  const status = can("project.create") ? (slug($("#proj-status").value) || "idea") : "proposed";
+  try {
+    const r = await db.insert("projects", { name: $("#proj-name").value, kind: slug($("#proj-kind").value) || "research", status, description: $("#proj-desc").value, owner_id: me.id });
+    S.projects.push(r); e.target.reset(); fillLists(); renderProjects();
+  } catch (x) { $("#proj-note").textContent = "Couldn't add: " + x.message; }
 };
 
 // ---------- people ----------
@@ -187,6 +226,8 @@ function renderPeople() {
   }).join("");
   $("#bodies").querySelectorAll("button").forEach((b) => (b.onclick = () => { bodyView = b.dataset.b; if (bodyView !== "skill") skillFilter = null; renderPeople(); }));
 
+  $("#skill-search").hidden = bodyView !== "skill";
+  if (bodyView === "skill") renderSkillOpts();
   let rows;
   if (bodyView === "skill") {
     rows = S.people.filter((p) => !skillFilter || S.skills.some((s) => s.person_id === p.id && s.skill === skillFilter))
@@ -210,6 +251,20 @@ function renderPeople() {
   $("#people-list").querySelectorAll("[data-note]").forEach((b) => (b.onclick = () => openNote(b.dataset.note)));
 }
 
+function renderSkillOpts() {
+  const q = $("#skill-q").value.trim().toLowerCase();
+  const count = (sk) => S.skills.filter((s) => s.skill === sk).length;
+  const list = S.skill_vocabulary.map((v) => v.skill).filter((sk) => !q || sk.includes(q) || (S.skill_vocabulary.find((v) => v.skill === sk)?.description || "").toLowerCase().includes(q))
+    .sort((a, b) => count(b) - count(a) || a.localeCompare(b));
+  $("#skill-opts").innerHTML = list.map((sk) => `<button class="tag${sk === skillFilter ? " on" : ""}" data-opt="${esc(sk)}">${esc(sk)} · ${count(sk)}</button>`).join("") || `<span class="muted">No skill matches.</span>`;
+  $("#skill-opts").querySelectorAll("[data-opt]").forEach((b) => (b.onclick = () => { skillFilter = skillFilter === b.dataset.opt ? null : b.dataset.opt; renderPeople(); }));
+}
+$("#skill-q").oninput = () => renderSkillOpts();
+$("#skill-q").onkeydown = (e) => {
+  if (e.key === "Enter") { const first = $("#skill-opts [data-opt]"); if (first) { skillFilter = first.dataset.opt; renderPeople(); } }
+  if (e.key === "Escape") { $("#skill-q").value = ""; skillFilter = null; renderPeople(); }
+};
+
 function openNote(pid) {
   noteTo = pid; $("#note-to").textContent = "Note to " + nameOf(pid);
   $("#note-body").value = ""; $("#note-msg").textContent = ""; $("#note-dialog").showModal();
@@ -227,12 +282,12 @@ $("#note-send").onclick = async (e) => {
 
 // ---------- paperwork ----------
 function renderPaperwork() {
-  $("#doc-signers").innerHTML = S.people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  renderSigners();
   const docs = [...S.documents].sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
   $("#doc-list").innerHTML = docs.map((d) => {
     const needsMe = d.status === "to_sign" && (d.signer_ids || []).includes(me.id);
     const signers = (d.signer_ids || []).map(nameOf).join(", ");
-    return `<div class="doc"><div><div class="nm">${esc(d.title)} <span class="pill ${d.status}">${d.status.replace("_", " ")}</span>${needsMe ? ` <strong class="err">needs your signature</strong>` : ""}</div>
+    return `<div class="doc"><div><div class="nm">${esc(d.title)} <span class="pill ${cls(d.status)}">${esc(label(d.status))}</span>${needsMe ? ` <strong class="err">needs your signature</strong>` : ""}</div>
       <div class="muted">${esc(nameOf(d.uploaded_by))} · ${fmt(d.created_at)}${signers ? " · signers: " + esc(signers) : ""}</div></div>
       <button class="small ghost" data-path="${esc(d.storage_path)}">Download</button></div>`;
   }).join("") || `<p class="muted">No paperwork yet.</p>`;
@@ -240,15 +295,30 @@ function renderPaperwork() {
     const u = await db.url(b.dataset.path); if (u) window.open(u, "_blank"); else alert("File not available.");
   }));
 }
+const signers = [];
+function renderSigners() {
+  $("#signer-chips").innerHTML = signers.map((id) => `<span class="chip-x">${esc(nameOf(id))}<button type="button" data-rm="${id}" aria-label="Remove ${esc(nameOf(id))}">×</button></span>`).join("");
+  $("#signer-chips").querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => { signers.splice(signers.indexOf(b.dataset.rm), 1); renderSigners(); }));
+}
+function addSigner() {
+  const v = $("#doc-signer").value; if (!v.trim()) return true;
+  const p = byName(v);
+  if (!p) { $("#doc-msg").textContent = `"${v}" isn't in the directory. Pick a name from the list.`; return false; }
+  if (!signers.includes(p.id)) signers.push(p.id);
+  $("#doc-signer").value = ""; $("#doc-msg").textContent = ""; renderSigners(); return true;
+}
+$("#doc-signer").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addSigner(); } };
+$("#doc-signer").onchange = () => { if (byName($("#doc-signer").value)) addSigner(); };
 $("#doc-form").onsubmit = async (e) => {
   e.preventDefault();
   const file = $("#doc-file").files[0]; if (!file) return;
+  if (!addSigner()) return;
   const path = `${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
   try {
     await db.upload(path, file);
     const r = await db.insert("documents", { title: $("#doc-title").value, storage_path: path, uploaded_by: me.id,
-      status: $("#doc-status").value, signer_ids: [...$("#doc-signers").selectedOptions].map((o) => o.value) });
-    S.documents.push(r); e.target.reset(); $("#doc-msg").textContent = "Uploaded."; renderPaperwork();
+      status: slug($("#doc-status").value) || "reference", signer_ids: signers.slice() });
+    S.documents.push(r); e.target.reset(); signers.length = 0; $("#doc-msg").textContent = "Uploaded."; renderPaperwork();
   } catch (err) { $("#doc-msg").textContent = "Upload failed: " + err.message; }
 };
 

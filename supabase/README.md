@@ -2,7 +2,7 @@
 
 1. Create a Supabase project (free tier). Region: US East.
 2. SQL editor: run `schema.sql`, then `seed.sql` from the private repo (`genesis-501c3/02_governance/org/`, built by `build-seed.py`).
-3. Table editor → `people`: fill in each person's email. `is_admin` is true for Ben only; set others as needed.
+3. Table editor → `people`: fill in each person's email. `access_level` is admin for Ben and Stroud, staff for other staff, member for board and advisory. What each tier can do is in the `capabilities` table.
 4. Authentication → URL configuration: site URL `https://genesisinstitution.org`, redirect `https://genesisinstitution.org/admin`.
 5. Settings → API: copy the project URL and anon key into `admin/config.js`, commit, push.
 

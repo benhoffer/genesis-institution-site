@@ -1,14 +1,18 @@
 -- Genesis admin portal schema. Run once in the Supabase SQL editor.
 -- Access model: only people listed in `people` with a matching email can see anything.
--- Admins (people.is_admin) can write everything; members write only their own messages, task status and uploads.
+-- Writes are gated by can(action): admins can do everything; other tiers get the actions listed in `capabilities`.
 
 create extension if not exists hstore;
+
+-- Access tiers. What each tier may do lives in `capabilities`, so tiers can change without code changes.
+create table access_levels (level text primary key, rank int not null, description text);
+create table capabilities (level text references access_levels(level) on delete cascade, action text not null, primary key (level, action));
 
 create table people (
   id text primary key,
   name text not null,
   email text unique,
-  is_admin boolean not null default false,
+  access_level text not null default 'volunteer' references access_levels(level),
   hours_per_week numeric,
   availability_notes text,
   notes text
@@ -32,8 +36,8 @@ create table skills (
 create table projects (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  kind text not null default 'research' check (kind in ('research','operations','workflow')),
-  status text not null default 'idea' check (status in ('idea','scoped','pitched','funded','active','done','declined')),
+  kind text not null default 'research',
+  status text not null default 'idea',
   owner_id text references people(id),
   description text,
   start_date date, end_date date,
@@ -46,7 +50,7 @@ create table tasks (
   skill text references skill_vocabulary(skill),
   hours_per_week numeric, weeks int,
   assignee_id text references people(id),
-  status text not null default 'open' check (status in ('open','in_progress','done')),
+  status text not null default 'open',
   due date
 );
 create table announcements (
@@ -70,42 +74,55 @@ create table documents (
   storage_path text not null,
   uploaded_by text references people(id),
   signer_ids text[] default '{}',
-  status text not null default 'reference' check (status in ('reference','to_sign','signed')),
+  status text not null default 'reference',
   note text,
   created_at timestamptz default now()
 );
 
--- Who is calling
+-- Who is calling, and what they may do
 create function me() returns text language sql stable security definer set search_path = public as
 $$ select id from people where lower(email) = lower(auth.jwt() ->> 'email') $$;
-create function is_admin() returns boolean language sql stable security definer set search_path = public as
-$$ select coalesce((select is_admin from people where id = me()), false) $$;
+create function my_level() returns text language sql stable security definer set search_path = public as
+$$ select access_level from people where id = me() $$;
+create function can(act text) returns boolean language sql stable security definer set search_path = public as
+$$ select my_level() = 'admin' or exists (select 1 from capabilities where level = my_level() and action = act) $$;
 
 do $$ declare t text; begin
-  foreach t in array array['people','bodies','memberships','skill_vocabulary','skills','projects','tasks','announcements','messages','documents'] loop
+  foreach t in array array['access_levels','capabilities','people','bodies','memberships','skill_vocabulary','skills','projects','tasks','announcements','messages','documents'] loop
     execute format('alter table %I enable row level security', t);
   end loop;
-  -- every listed member can read the shared tables; admins can write them
-  foreach t in array array['people','bodies','memberships','skill_vocabulary','skills','projects','tasks','announcements','documents'] loop
+  foreach t in array array['access_levels','capabilities','people','bodies','memberships','skill_vocabulary','skills','projects','tasks','announcements','documents'] loop
     execute format('create policy "members read" on %I for select using (me() is not null)', t);
-    execute format('create policy "admins write" on %I for all using (is_admin()) with check (is_admin())', t);
+  end loop;
+  foreach t in array array['access_levels','capabilities'] loop
+    execute format('create policy "admins write" on %I for all using (can(''admin'')) with check (can(''admin''))', t);
+  end loop;
+  foreach t in array array['people','bodies','memberships','skills'] loop
+    execute format('create policy "people editors" on %I for all using (can(''people.edit'')) with check (can(''people.edit''))', t);
   end loop;
 end $$;
 
--- members: update status on their own tasks
-create policy "assignee updates" on tasks for update using (assignee_id = me()) with check (assignee_id = me());
--- members: upload paperwork (e.g. signed copies)
-create policy "members upload" on documents for insert with check (me() is not null and uploaded_by = me());
--- messages: only sender and recipient see them
+create policy "add skills" on skill_vocabulary for insert with check (can('skill.add'));
+create policy "edit skills" on skill_vocabulary for update using (can('people.edit'));
+-- projects: full create, or propose only (status 'proposed', an admin promotes it)
+create policy "create projects" on projects for insert with check (can('project.create') or (can('project.propose') and status = 'proposed'));
+create policy "edit projects" on projects for update using (can('project.edit')) with check (can('project.edit'));
+create policy "delete projects" on projects for delete using (can('project.edit'));
+create policy "create tasks" on tasks for insert with check (can('task.create'));
+create policy "edit tasks" on tasks for update using (can('task.edit_any') or assignee_id = me()) with check (can('task.edit_any') or assignee_id = me());
+create policy "delete tasks" on tasks for delete using (can('task.edit_any'));
+create policy "post announcements" on announcements for all using (can('announcement.post')) with check (can('announcement.post'));
+create policy "upload documents" on documents for insert with check (can('document.upload') and uploaded_by = me());
+create policy "manage documents" on documents for update using (can('document.manage'));
+create policy "delete documents" on documents for delete using (can('document.manage'));
 create policy "own messages" on messages for select using (sender_id = me() or recipient_id = me());
 create policy "send as self" on messages for insert with check (sender_id = me() and recipient_id is not null);
 create policy "mark read" on messages for update using (recipient_id = me()) with check (recipient_id = me());
 
--- stop members editing anything but status / read_at
+-- assignees without task.edit_any may change only status; recipients only read_at
 create function guard_member_update() returns trigger language plpgsql as $$
 begin
-  if is_admin() then return new; end if;
-  if tg_table_name = 'tasks' then
+  if tg_table_name = 'tasks' and not can('task.edit_any') then
     new := old #= hstore('status', new.status);
   elsif tg_table_name = 'messages' then
     new := old #= hstore('read_at', new.read_at::text);
@@ -118,5 +135,5 @@ create trigger messages_guard before update on messages for each row execute fun
 -- private file bucket for paperwork
 insert into storage.buckets (id, name, public) values ('paperwork', 'paperwork', false);
 create policy "members read files" on storage.objects for select using (bucket_id = 'paperwork' and me() is not null);
-create policy "members upload files" on storage.objects for insert with check (bucket_id = 'paperwork' and me() is not null);
-create policy "admins delete files" on storage.objects for delete using (bucket_id = 'paperwork' and is_admin());
+create policy "members upload files" on storage.objects for insert with check (bucket_id = 'paperwork' and can('document.upload'));
+create policy "managers delete files" on storage.objects for delete using (bucket_id = 'paperwork' and can('document.manage'));
