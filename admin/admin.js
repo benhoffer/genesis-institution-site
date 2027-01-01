@@ -28,6 +28,15 @@ function demoDb(seed) {
     },
     download: (doc) => { const f = files[doc.id]; f ? window.open(URL.createObjectURL(f)) : alert("Demo file not available."); },
     requestLink: async () => ({ ok: true }),
+    savePerson: async ({ id, person, memberships, skills }) => {
+      let p = T.people.find((x) => x.id === id);
+      if (!p) { p = { id: person.name.toLowerCase().split(" ").reverse().join("_").slice(0, 20) + "_" + uid().slice(0, 4) }; T.people.push(p); }
+      Object.assign(p, person, { hours_per_week: person.hours_per_week === "" ? null : +person.hours_per_week });
+      T.memberships = T.memberships.filter((m) => m.person_id !== p.id).concat(memberships.map((m) => ({ ...m, person_id: p.id })));
+      for (const s of skills) if (!T.skill_vocabulary.some((v) => v.skill === s.skill)) T.skill_vocabulary.push({ skill: s.skill });
+      T.skills = T.skills.filter((s) => s.person_id !== p.id).concat(skills.map((s) => ({ ...s, person_id: p.id })));
+      return { person: p, invited: null };
+    },
     signOut: async () => location.reload(),
   };
 }
@@ -53,6 +62,7 @@ function apiDb() {
     },
     download: (doc) => window.open("/api/file?id=" + encodeURIComponent(doc.id)),
     requestLink: (email) => call("/api/auth/request", { email }),
+    savePerson: (payload) => call("/api/person", payload),
     signOut: async () => { await call("/api/auth/logout", {}); location.href = "/admin"; },
   };
 }
@@ -257,10 +267,12 @@ function renderPeople() {
     return `<div class="person"><div><div class="nm">${esc(p.name)}</div><div class="rl">${esc(role || "")}${other.length ? " · also " + esc(other.join(", ")) : ""}</div>
       ${p.availability_notes ? `<div class="rl">${esc(p.availability_notes)}</div>` : ""}<div>${tags}</div></div>
       <div class="right"><span class="hours">${free}</span>${status ? `<span class="pill ${status}">${status}</span>` : ""}
-      ${p.id !== me.id ? `<button class="small ghost" data-note="${p.id}">Write a note</button>` : ""}</div></div>`;
+      ${p.id !== me.id ? `<button class="small ghost" data-note="${p.id}">Write a note</button>` : ""}
+      ${can("people.edit") ? `<button class="small ghost" data-edit="${p.id}">Edit</button>` : ""}</div></div>`;
   }).join("");
   $("#people-list").querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { skillFilter = skillFilter === b.dataset.s ? null : b.dataset.s; bodyView = "skill"; renderPeople(); }));
   $("#people-list").querySelectorAll("[data-note]").forEach((b) => (b.onclick = () => openNote(b.dataset.note)));
+  $("#people-list").querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => openPerson(b.dataset.edit)));
 }
 
 function renderSkillOpts() {
@@ -275,6 +287,62 @@ $("#skill-q").oninput = () => renderSkillOpts();
 $("#skill-q").onkeydown = (e) => {
   if (e.key === "Enter") { const first = $("#skill-opts [data-opt]"); if (first) { skillFilter = first.dataset.opt; renderPeople(); } }
   if (e.key === "Escape") { $("#skill-q").value = ""; skillFilter = null; renderPeople(); }
+};
+
+// ---------- add / edit people ----------
+let editing = null, pfSkills = [];
+function openPerson(pid) {
+  editing = pid || null;
+  const p = pid ? person(pid) : {};
+  $("#person-title").textContent = pid ? "Edit " + p.name : "Add person";
+  $("#pf-name").value = p.name || ""; $("#pf-email").value = p.email || ""; $("#pf-level").value = p.access_level || "volunteer";
+  $("#pf-hours").value = p.hours_per_week ?? ""; $("#pf-avail").value = p.availability_notes || ""; $("#pf-notes").value = p.notes || "";
+  $("#dl-levels").innerHTML = opts(S.access_levels.sort((a, b) => b.rank - a.rank).map((l) => l.level));
+  $("#pf-bodies").innerHTML = S.bodies.map((b) => {
+    const m = S.memberships.find((m) => m.person_id === pid && m.body_id === b.id);
+    return `<div class="body-row"><label class="inline"><input type="checkbox" data-body="${b.id}"${m ? " checked" : ""} /> ${esc(b.name)}</label>
+      <input type="text" data-role="${b.id}" placeholder="Role" value="${esc(m?.role || "")}" />
+      <select data-status="${b.id}"><option${m?.status !== "pending" ? " selected" : ""}>active</option><option${m?.status === "pending" ? " selected" : ""}>pending</option></select></div>`;
+  }).join("");
+  $("#pf-bodies").querySelectorAll("[data-role]").forEach((i) => (i.oninput = () => { if (i.value) $(`[data-body="${i.dataset.role}"]`).checked = true; }));
+  pfSkills = S.skills.filter((s) => s.person_id === pid).map((s) => ({ skill: s.skill, level: s.level }));
+  renderPfSkills();
+  $("#pf-invite").checked = !pid; $("#pf-invite-label").textContent = pid ? "Email them a new sign-in link" : "Email them a sign-in link now";
+  $("#pf-msg").textContent = ""; $("#person-dialog").showModal(); $("#pf-name").focus();
+}
+function renderPfSkills() {
+  $("#pf-skill-chips").innerHTML = pfSkills.map((s, i) => `<span class="chip-x">${esc(s.skill)}${s.level ? " · " + s.level : ""}<button type="button" data-rms="${i}" aria-label="Remove ${esc(s.skill)}">×</button></span>`).join("");
+  $("#pf-skill-chips").querySelectorAll("[data-rms]").forEach((b) => (b.onclick = () => { pfSkills.splice(+b.dataset.rms, 1); renderPfSkills(); }));
+}
+function addPfSkill() {
+  const skill = $("#pf-skill").value.trim().toLowerCase().replace(/[\s_]+/g, "-"); if (!skill) return;
+  pfSkills = pfSkills.filter((s) => s.skill !== skill).concat({ skill, level: $("#pf-skill-level").value ? +$("#pf-skill-level").value : null });
+  $("#pf-skill").value = ""; $("#pf-skill-level").value = ""; renderPfSkills();
+}
+$("#pf-skill").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addPfSkill(); } };
+$("#add-person").onclick = () => openPerson(null);
+$("#pf-cancel").onclick = () => $("#person-dialog").close();
+["#pf-name", "#pf-email", "#pf-level"].forEach((s) => ($(s).oninput = () => ($("#pf-msg").textContent = "")));
+$("#person-form").onsubmit = async (e) => {
+  e.preventDefault(); addPfSkill();
+  const name = $("#pf-name").value.trim(), email = $("#pf-email").value.trim(), level = $("#pf-level").value.trim() || "volunteer";
+  if (!name) { $("#pf-msg").textContent = "Enter a name."; return; }
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("#pf-msg").textContent = "That email doesn't look right."; return; }
+  if (!S.access_levels.some((l) => l.level === level)) { $("#pf-msg").textContent = "Access level must be one of: " + S.access_levels.map((l) => l.level).join(", ") + "."; return; }
+  if ($("#pf-invite").checked && !email) { $("#pf-msg").textContent = "Add an email to send a sign-in link."; return; }
+  const memberships = S.bodies.filter((b) => $(`[data-body="${b.id}"]`).checked)
+    .map((b) => ({ body_id: b.id, role: $(`[data-role="${b.id}"]`).value.trim(), status: $(`[data-status="${b.id}"]`).value }));
+  $("#pf-save").disabled = true;
+  try {
+    const r = await db.savePerson({ id: editing, person: { name, email: email || null, access_level: level, hours_per_week: $("#pf-hours").value,
+      availability_notes: $("#pf-avail").value.trim(), notes: $("#pf-notes").value.trim() }, memberships, skills: pfSkills, invite: $("#pf-invite").checked });
+    const fresh = await db.session(); S = fresh.tables;
+    if (fresh.me.caps) S.capabilities = [...S.capabilities, ...fresh.me.caps.map((action) => ({ level: me.access_level, action }))];
+    fillLists(); $("#person-dialog").close(); renderPeople();
+    const inv = r.invited;
+    if (inv) alert(inv.sent ? `Saved. Sign-in link emailed to ${email}.` : inv.devLink ? `Saved. No mail service here; their link: ${inv.devLink}` : "Saved, but the email didn't send. They can still request a link at /admin.");
+  } catch (x) { $("#pf-msg").textContent = "Couldn't save: " + x.message; }
+  finally { $("#pf-save").disabled = false; }
 };
 
 function openNote(pid) {

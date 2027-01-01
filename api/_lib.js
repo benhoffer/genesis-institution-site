@@ -48,3 +48,30 @@ export function blobAuth(req) {
   const oidcToken = req.headers["x-vercel-oidc-token"] || process.env.VERCEL_OIDC_TOKEN;
   return oidcToken ? { oidcToken, storeId: process.env.BLOB_STORE_ID } : {};
 }
+
+// Create a one-time sign-in link and email it (or return it, off production, when no mail service is set).
+export async function sendSignIn(req, person, email, { invitedBy = null, days = 0 } = {}) {
+  const t = token();
+  await q(`delete from login_tokens where person_id = $1 and (used_at is not null or expires_at < now())`, [person.id]);
+  await q(`insert into login_tokens (token_hash, person_id, expires_at) values ($1, $2, now() + $3::interval)`,
+    [sha256(t), person.id, days ? `${days} days` : "15 minutes"]);
+  const origin = process.env.SITE_URL || `https://${req.headers.host}`;
+  const link = `${origin}/api/auth/verify?t=${t}`;
+  const first = person.name.split(" ")[0];
+  const text = invitedBy
+    ? `Hi ${first},\n\n${invitedBy} has added you to the Genesis Institute members portal, where you'll find projects, tasks, announcements and paperwork.\n\nSign in here (the link works once, within ${days} days):\n${link}\n\nAfter that, sign in any time at ${origin}/admin with this email address.`
+    : `Hi ${first},\n\nSign in to the Genesis members portal:\n${link}\n\nThe link works once and expires in 15 minutes. If you didn't ask for it, ignore this email.`;
+  if (process.env.RESEND_API_KEY) {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: process.env.MAIL_FROM || "Genesis Institute <portal@genesisinstitution.org>", to: email,
+        subject: invitedBy ? "You've been added to the Genesis members portal" : "Your Genesis sign-in link", text }),
+    });
+    if (!r.ok) { console.error("resend failed", r.status, await r.text()); return { sent: false }; }
+    return { sent: true };
+  }
+  if (process.env.VERCEL_ENV !== "production") return { sent: false, devLink: link };
+  console.error("RESEND_API_KEY missing: email not sent");
+  return { sent: false };
+}

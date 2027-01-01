@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/admin.css?v=2" />
+  <link rel="stylesheet" href="/admin/admin.css?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
 </head>
 <body>
@@ -76,6 +76,7 @@
     </section>
 
     <section id="view-people" class="view" hidden>
+      <div class="row-end" data-cap="people.edit" hidden style="margin:0 0 12px"><button id="add-person">Add person</button></div>
       <div class="bodies" id="bodies"></div>
       <div id="skill-search" hidden>
         <input id="skill-q" placeholder="Type a skill…" autocomplete="off" aria-controls="skill-opts" />
@@ -105,6 +106,31 @@
   <datalist id="dl-skills"></datalist>
   <datalist id="dl-people"></datalist>
 
+  <dialog id="person-dialog">
+    <form id="person-form" novalidate>
+      <h3 id="person-title">Add person</h3>
+      <div class="pgrid">
+        <label>Name<input id="pf-name" required aria-describedby="pf-msg" /></label>
+        <label>Email (they sign in with this)<input id="pf-email" type="email" aria-describedby="pf-msg" /></label>
+        <label>Access level<input id="pf-level" list="dl-levels" placeholder="volunteer" aria-describedby="pf-msg" /></label>
+        <label>Hours per week<input id="pf-hours" type="number" min="0" step="0.5" /></label>
+      </div>
+      <label>When are they available?<input id="pf-avail" placeholder="e.g. weekday evenings; away in August" /></label>
+      <fieldset><legend>Bodies</legend><div id="pf-bodies"></div></fieldset>
+      <fieldset><legend>Skills</legend>
+        <div class="chips-input"><span id="pf-skill-chips"></span>
+          <input id="pf-skill" list="dl-skills" placeholder="Type a skill, press Enter" />
+          <select id="pf-skill-level" aria-label="Skill level"><option value="">level</option><option value="1">1 working</option><option value="2">2 strong</option><option value="3">3 expert</option></select>
+        </div>
+      </fieldset>
+      <label>Notes<textarea id="pf-notes" rows="2"></textarea></label>
+      <label class="inline"><input type="checkbox" id="pf-invite" /> <span id="pf-invite-label">Email them a sign-in link now</span></label>
+      <p id="pf-msg" class="err" aria-live="polite"></p>
+      <div class="row-end"><button type="button" class="ghost" id="pf-cancel">Cancel</button><button type="submit" id="pf-save">Save</button></div>
+    </form>
+  </dialog>
+  <datalist id="dl-levels"></datalist>
+
   <dialog id="note-dialog">
     <form method="dialog" id="note-form">
       <h3 id="note-to"></h3>
@@ -115,6 +141,6 @@
   </dialog>
 
   <script>if (["localhost","127.0.0.1"].includes(location.hostname)) document.write('<script src="/admin/demo-data.js"><\/script>')</script>
-  <script type="module" src="/admin/admin.js?v=4"></script>
+  <script type="module" src="/admin/admin.js?v=5"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ import verify from "../api/auth/verify.js";
 import logout from "../api/auth/logout.js";
 import data from "../api/data.js";
 import write from "../api/write.js";
+import personApi from "../api/person.js";
 
 const SEED = process.env.SEED || `${process.env.HOME}/work/projects/genesis-501c3/02_governance/org/seed.sql`;
 const pg = new PGlite();
@@ -72,6 +73,22 @@ assert.equal((await w(jett, { table: "documents", op: "insert", row: { title: "t
 assert.equal((await w(ben, { table: "sessions", op: "insert", row: {} })).code, 400);
 const sneaky = (await w(ben, { table: "announcements", op: "insert", row: { title: "Hi", author_id: "elin_j", "id; drop table people": 1 } })).body;
 assert.equal(sneaky.author_id, "hoffer_b");
+// adding people: admins only; invite link signs the new person in; no admin escalation
+const addP = (cookie, body) => call(personApi, { method: "POST", cookie, body });
+assert.equal((await addP(jett, { person: { name: "Eve" } })).code, 403);
+const added = await addP(ben, { person: { name: "Maya Rivera", email: "Maya@Test.org", access_level: "volunteer", hours_per_week: "4" },
+  memberships: [{ body_id: "staff", role: "Research assistant", status: "active" }], skills: [{ skill: "Data Viz", level: 2 }], invite: true });
+assert.equal(added.code, 200); assert.equal(added.body.person.id, "rivera_m"); assert.equal(added.body.person.email, "maya@test.org");
+const mt = new URL(added.body.invited.devLink).searchParams.get("t");
+const mv = await call(verify, { query: { t: mt } }); assert.equal(mv.headers.location, "/admin");
+const maya = mv.headers["set-cookie"].split(";")[0];
+const md = (await call(data, { cookie: maya })).body;
+assert.equal(md.me.access_level, "volunteer");
+assert.ok(md.tables.skills.some((s) => s.person_id === "rivera_m" && s.skill === "data-viz" && s.level === 2));
+assert.equal((await addP(ben, { person: { name: "Dup", email: "maya@test.org" } })).code, 409);
+assert.equal((await addP(ben, { id: "rivera_m", person: { name: "Maya Rivera", email: "maya@test.org", access_level: "root" } })).code, 400);
+const ed = await addP(ben, { id: "rivera_m", person: { name: "Maya Rivera", email: "maya@test.org", access_level: "staff", hours_per_week: 6 }, memberships: [], skills: [] });
+assert.equal(ed.body.person.access_level, "staff");
 // logout kills the session
 await call(logout, { method: "POST", cookie: jett });
 assert.equal((await call(data, { cookie: jett })).code, 401);
