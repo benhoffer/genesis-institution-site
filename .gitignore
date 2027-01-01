@@ -1,2 +1,3 @@
 .vercel
 admin/demo-data.js
+node_modules

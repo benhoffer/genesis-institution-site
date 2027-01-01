@@ -1,7 +1,5 @@
-// Genesis members portal. Static page; data lives in Supabase (see supabase/schema.sql).
-// With no Supabase settings in config.js, it runs on local demo data (admin/demo-data.js, not committed).
-
-const cfg = window.GENESIS_CONFIG || {};
+// Genesis members portal. Static page; data and permissions live behind /api (Vercel functions + Neon Postgres).
+// Served locally without the API, it runs on demo data (admin/demo-data.js, not committed).
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
@@ -16,57 +14,61 @@ function demoDb(seed) {
   const match = (r, m) => Object.entries(m).every(([k, v]) => r[k] === v);
   return {
     demo: true,
-    email: async () => seed.people.find((p) => p.access_level === "admin")?.email || "demo",
-    all: async (t) => structuredClone(T[t] || []),
+    session: async () => {
+      const qs = new URLSearchParams(location.search);   // ?as=<person_id>&level=<tier> previews as someone else
+      let me = T.people.find((p) => p.id === qs.get("as")) || T.people.find((p) => p.access_level === "admin");
+      if (qs.get("level")) me = { ...me, access_level: qs.get("level") };
+      return { me, tables: structuredClone(T) };
+    },
     insert: async (t, row) => { const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r); return r; },
     update: async (t, m, patch) => { (T[t] || []).filter((r) => match(r, m)).forEach((r) => Object.assign(r, patch)); },
-    upload: async (path, file) => { files[path] = file; },
-    url: async (path) => (files[path] ? URL.createObjectURL(files[path]) : null),
+    upload: async (file) => { const k = uid(); files[k] = file; return "https://demo.public.blob.vercel-storage.com/" + k; },
+    download: (doc) => { const f = files[T.documents.find((d) => d.id === doc.id)?.storage_path?.split("/").pop()]; f ? window.open(URL.createObjectURL(f)) : alert("Demo file not available."); },
+    requestLink: async () => ({ ok: true }),
     signOut: async () => location.reload(),
   };
 }
 
-async function supaDb() {
-  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
-  const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
-  const ok = ({ data, error }) => { if (error) throw error; return data; };
+function apiDb() {
+  const call = async (url, body) => {
+    const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
+    return j;
+  };
   return {
-    sb,
-    email: async () => (await sb.auth.getSession()).data.session?.user?.email || null,
-    all: async (t) => ok(await sb.from(t).select("*")),
-    insert: async (t, row) => ok(await sb.from(t).insert(row).select().single()),
-    update: async (t, m, patch) => { let q = sb.from(t).update(patch); for (const [k, v] of Object.entries(m)) q = q.eq(k, v); ok(await q); },
-    upload: async (path, file) => ok(await sb.storage.from("paperwork").upload(path, file)),
-    url: async (path) => ok(await sb.storage.from("paperwork").createSignedUrl(path, 300)).signedUrl,
-    signOut: async () => { await sb.auth.signOut(); location.reload(); },
+    session: async () => { try { return await call("/api/data"); } catch (e) { if (e.status === 401) return null; throw e; } },
+    insert: (table, row) => call("/api/write", { table, op: "insert", row }),
+    update: (table, m, patch) => call("/api/write", { table, op: "update", id: m.id ?? m.skill, patch }),
+    upload: async (file) => {
+      const { upload } = await import("https://esm.sh/@vercel/blob@1.1.1/client");
+      return (await upload(file.name, file, { access: "public", handleUploadUrl: "/api/upload" })).url;
+    },
+    download: (doc) => window.open("/api/file?id=" + encodeURIComponent(doc.id)),
+    requestLink: (email) => call("/api/auth/request", { email }),
+    signOut: async () => { await call("/api/auth/logout", {}); location.href = "/admin"; },
   };
 }
 
 // ---------- boot ----------
 async function boot() {
-  if (cfg.supabaseUrl && cfg.supabaseAnonKey) db = await supaDb();
-  else if (window.GENESIS_DEMO) db = demoDb(window.GENESIS_DEMO);
-  else { show("#login"); $("#login-msg").textContent = "The portal isn't connected to its database yet."; $("#login-form").hidden = true; return; }
-
-  const email = await db.email();
-  if (!email) { show("#login"); return; }
-  await load();
-  me = S.people.find((p) => (p.email || "").toLowerCase() === email.toLowerCase());
-  // demo only: ?as=<person_id>&level=<tier> previews the portal as someone else
-  const qs = new URLSearchParams(location.search);
-  if (db.demo && qs.get("as")) { const p = S.people.find((x) => x.id === qs.get("as")); if (p) me = { ...p, access_level: qs.get("level") || p.access_level }; }
-  if (!me) { show("#denied"); whoBar(email); return; }
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  db = local && window.GENESIS_DEMO ? demoDb(window.GENESIS_DEMO) : apiDb();
+  let sess;
+  try { sess = await db.session(); }
+  catch (e) { show("#login"); $("#login-form").hidden = true; $("#login-msg").textContent = "The portal couldn't reach its database: " + e.message; return; }
+  if (!sess) {
+    show("#login");
+    if (new URLSearchParams(location.search).get("login") === "expired") $("#login-msg").textContent = "That link has expired or was already used. Request a new one.";
+    return;
+  }
+  S = sess.tables; me = sess.me;
+  if (sess.me.caps) S.capabilities = [...S.capabilities, ...sess.me.caps.map((action) => ({ level: me.access_level, action }))];
   whoBar(me.name + (db.demo ? " (demo)" : ""));
   document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
   fillLists();
   $("#tabs").hidden = false;
   tab(location.hash.slice(1) || "home");
-}
-
-async function load() {
-  const names = ["access_levels", "capabilities", "people", "bodies", "memberships", "skills", "skill_vocabulary", "projects", "tasks", "announcements", "messages", "documents"];
-  const rows = await Promise.all(names.map((t) => db.all(t).catch(() => [])));
-  names.forEach((t, i) => (S[t] = rows[i]));
 }
 
 function show(sel) { document.querySelectorAll("main > section").forEach((s) => (s.hidden = true)); $(sel).hidden = false; }
@@ -102,8 +104,11 @@ const nameOf = (id) => person(id)?.name || "—";
 $("#login-form").onsubmit = async (e) => {
   e.preventDefault();
   const email = $("#login-email").value.trim();
-  const { error } = await db.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + "/admin" } });
-  $("#login-msg").textContent = error ? "Couldn't send the link: " + error.message : "Check your email for the sign-in link.";
+  try {
+    const r = await db.requestLink(email);
+    $("#login-msg").innerHTML = r.devLink ? `No mail service configured. <a href="${esc(r.devLink)}">Sign in with this link</a> (test environments only).`
+      : "If that email is in the Genesis directory, a sign-in link is on its way. It expires in 15 minutes.";
+  } catch (err) { $("#login-msg").textContent = "Couldn't send the link: " + err.message; }
 };
 
 // ---------- home ----------
@@ -289,11 +294,9 @@ function renderPaperwork() {
     const signers = (d.signer_ids || []).map(nameOf).join(", ");
     return `<div class="doc"><div><div class="nm">${esc(d.title)} <span class="pill ${cls(d.status)}">${esc(label(d.status))}</span>${needsMe ? ` <strong class="err">needs your signature</strong>` : ""}</div>
       <div class="muted">${esc(nameOf(d.uploaded_by))} · ${fmt(d.created_at)}${signers ? " · signers: " + esc(signers) : ""}</div></div>
-      <button class="small ghost" data-path="${esc(d.storage_path)}">Download</button></div>`;
+      <button class="small ghost" data-doc="${d.id}">Download</button></div>`;
   }).join("") || `<p class="muted">No paperwork yet.</p>`;
-  $("#doc-list").querySelectorAll("[data-path]").forEach((b) => (b.onclick = async () => {
-    const u = await db.url(b.dataset.path); if (u) window.open(u, "_blank"); else alert("File not available.");
-  }));
+  $("#doc-list").querySelectorAll("[data-doc]").forEach((b) => (b.onclick = () => db.download({ id: b.dataset.doc })));
 }
 const signers = [];
 function renderSigners() {
@@ -313,10 +316,10 @@ $("#doc-form").onsubmit = async (e) => {
   e.preventDefault();
   const file = $("#doc-file").files[0]; if (!file) return;
   if (!addSigner()) return;
-  const path = `${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
   try {
-    await db.upload(path, file);
-    const r = await db.insert("documents", { title: $("#doc-title").value, storage_path: path, uploaded_by: me.id,
+    $("#doc-msg").textContent = "Uploading…";
+    const url = await db.upload(file);
+    const r = await db.insert("documents", { title: $("#doc-title").value, storage_path: url, uploaded_by: me.id,
       status: slug($("#doc-status").value) || "reference", signer_ids: signers.slice() });
     S.documents.push(r); e.target.reset(); signers.length = 0; $("#doc-msg").textContent = "Uploaded."; renderPaperwork();
   } catch (err) { $("#doc-msg").textContent = "Upload failed: " + err.message; }

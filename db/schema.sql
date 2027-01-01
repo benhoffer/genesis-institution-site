@@ -1,0 +1,92 @@
+-- Genesis members portal schema (Postgres / Neon). Run once in the Neon SQL editor, then seed.sql.
+-- Access control lives in api/_lib.js: only people with an email here can sign in;
+-- writes are gated by capabilities (admins can do everything).
+
+-- Access tiers. What each tier may do lives in `capabilities`, so tiers can change without code changes.
+create table access_levels (level text primary key, rank int not null, description text);
+create table capabilities (level text references access_levels(level) on delete cascade, action text not null, primary key (level, action));
+
+create table people (
+  id text primary key,
+  name text not null,
+  email text unique,
+  access_level text not null default 'volunteer' references access_levels(level),
+  hours_per_week numeric,
+  availability_notes text,
+  notes text
+);
+create table bodies (id text primary key, name text not null, basis text);
+create table memberships (
+  person_id text references people(id) on delete cascade,
+  body_id text references bodies(id) on delete cascade,
+  role text, status text not null default 'active' check (status in ('active','pending')),
+  source text,
+  primary key (person_id, body_id)
+);
+create table skill_vocabulary (skill text primary key, description text);
+create table skills (
+  person_id text references people(id) on delete cascade,
+  skill text references skill_vocabulary(skill),
+  level int check (level between 1 and 3),
+  source text,
+  primary key (person_id, skill)
+);
+create table projects (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  kind text not null default 'research',
+  status text not null default 'idea',
+  owner_id text references people(id),
+  description text,
+  start_date date, end_date date,
+  created_at timestamptz default now()
+);
+create table tasks (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid references projects(id) on delete cascade,
+  description text not null,
+  skill text references skill_vocabulary(skill),
+  hours_per_week numeric, weeks int,
+  assignee_id text references people(id),
+  status text not null default 'open',
+  due date
+);
+create table announcements (
+  id uuid primary key default gen_random_uuid(),
+  title text not null, body text,
+  author_id text references people(id),
+  pinned boolean default false,
+  created_at timestamptz default now()
+);
+create table messages (
+  id uuid primary key default gen_random_uuid(),
+  sender_id text references people(id) not null,
+  recipient_id text references people(id) not null,
+  body text not null,
+  created_at timestamptz default now(),
+  read_at timestamptz
+);
+create table documents (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  storage_path text not null,
+  uploaded_by text references people(id),
+  signer_ids text[] default '{}',
+  status text not null default 'reference',
+  note text,
+  created_at timestamptz default now()
+);
+
+-- sign-in: one-time email links and sessions
+create table login_tokens (
+  token_hash text primary key,
+  person_id text references people(id) on delete cascade,
+  expires_at timestamptz not null,
+  used_at timestamptz
+);
+create table sessions (
+  id text primary key,
+  person_id text references people(id) on delete cascade,
+  expires_at timestamptz not null,
+  created_at timestamptz default now()
+);
