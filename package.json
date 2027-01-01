@@ -1,0 +1,15 @@
+{
+  "name": "genesis-institution-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/portal.test.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0",
+    "@vercel/blob": "^3.0.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0"
+  }
+}
