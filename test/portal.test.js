@@ -46,7 +46,7 @@ const unknown = await call(request, { method: "POST", body: { email: "nobody@tes
 assert.deepEqual(unknown.body, { ok: true });
 assert.equal((await call(data)).code, 401);
 
-const ben = await signIn("ben@test"), jett = await signIn("jett@test");
+const ben = await signIn("ben@test"), jett = await signIn("jett@test"), stroud0 = await signIn("stroud@test");
 const d = (await call(data, { cookie: ben })).body;
 assert.equal(d.me.access_level, "owner");
 assert.ok(d.tables.people.length >= 12 && d.tables.projects.length >= 16);
@@ -59,6 +59,8 @@ const prop = await w(jett, { table: "projects", op: "insert", row: { name: "Jett
 assert.equal(prop.code, 200);
 assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).code, 403);
 assert.equal((await w(ben, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).body.status, "idea");
+assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops: bank signers", kind: "operations", status: "active" } })).code, 200, "owner creates projects");
+assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).code, 200, "admin creates projects");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;
