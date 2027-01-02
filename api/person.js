@@ -44,11 +44,16 @@ export default async function handler(req, res) {
   for (const m of memberships.filter((m) => bodies.includes(m.body_id)))
     await q(`insert into memberships (person_id, body_id, role, status, source) values ($1,$2,$3,$4,$5)`,
       [pid, m.body_id, m.role || null, m.status === "pending" ? "pending" : "active", `added by ${u.name} ${new Date().toISOString().slice(0, 10)}`]);
+  // skills must come from the list unless deliberately added as new
+  const norm = (v) => String(v || "").trim().toLowerCase().replace(/[\s_]+/g, "-").slice(0, 60);
+  const known = new Set((await q(`select skill from skill_vocabulary`)).map((r) => r.skill));
+  const bad = skills.map((s) => ({ ...s, skill: norm(s.skill) })).find((s) => s.skill && !s.new && !known.has(s.skill));
+  if (bad) return fail(res, 400, `"${bad.skill}" isn't on the skills list. Pick it from the list or choose "Add new skill".`);
   await q(`delete from skills where person_id = $1`, [pid]);
   for (const s of skills) {
     const skill = String(s.skill || "").trim().toLowerCase().replace(/[\s_]+/g, "-");
     if (!skill) continue;
-    await q(`insert into skill_vocabulary (skill) values ($1) on conflict do nothing`, [skill]);
+    if (s.new) await q(`insert into skill_vocabulary (skill) values ($1) on conflict do nothing`, [skill]);
     const level = [1, 2, 3].includes(Number(s.level)) ? Number(s.level) : null;
     await q(`insert into skills (person_id, skill, level, source) values ($1,$2,$3,$4) on conflict do nothing`, [pid, skill, level, "portal"]);
   }

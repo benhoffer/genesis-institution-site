@@ -107,7 +107,7 @@ assert.equal(sneaky.author_id, "hoffer_b");
 const addP = (cookie, body) => call(personApi, { method: "POST", cookie, body });
 assert.equal((await addP(jett, { person: { name: "Eve" } })).code, 403);
 const added = await addP(ben, { person: { name: "Maya Rivera", email: "Maya@Test.org", access_level: "volunteer", hours_per_week: "4" },
-  memberships: [{ body_id: "staff", role: "Research assistant", status: "active" }], skills: [{ skill: "Data Viz", level: 2 }], invite: true });
+  memberships: [{ body_id: "staff", role: "Research assistant", status: "active" }], skills: [{ skill: "Data Viz", level: 2, new: true }], invite: true });
 assert.equal(added.code, 200); assert.equal(added.body.person.id, "rivera_m"); assert.equal(added.body.person.email, "maya@test.org");
 const mt = new URL(added.body.invited.devLink).searchParams.get("t");
 const mv = await call(verify, { query: { t: mt } }); assert.equal(mv.headers.location, "/admin");
@@ -139,6 +139,11 @@ assert.equal((await addP(stroud, { id: "stroud_b", person: { name: "Ben Stroud",
 // self-service profile: own hours/skills only, can't touch role or access
 const prof = (cookie, body) => call(profileApi, { method: "POST", cookie, body });
 assert.equal((await prof(ac, { hours_per_week: 5, skills: [] })).code, 400);
+// skills: must be on the list unless deliberately added as new
+const off = await prof(ac, { hours_per_week: 8, skills: [{ skill: "Politcal Theory" }] });
+assert.equal(off.code, 400); assert.match(off.body.error, /isn't on the skills list/);
+assert.equal((await prof(ac, { hours_per_week: 8, skills: [{ skill: "Beekeeping", new: true }] })).code, 200);
+assert.ok((await call(data, { cookie: ben })).body.tables.skill_vocabulary.some((v) => v.skill === "beekeeping"));
 const pr = await prof(ac, { hours_per_week: 8, availability_notes: "evenings", skills: [{ skill: "Political Theory", level: 3 }], access_level: "owner", name: "Hacker" });
 assert.equal(pr.code, 200); assert.equal(pr.body.access_level, "member"); assert.equal(pr.body.name, "Addison Wanner"); assert.ok(pr.body.profile_completed_at);
 const ad = (await call(data, { cookie: ac })).body;

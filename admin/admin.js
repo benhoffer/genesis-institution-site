@@ -227,7 +227,7 @@ function renderProjects() {
     const tasks = S.tasks.filter((t) => t.project_id === p.id);
     const hrs = tasks.filter((t) => t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
     const done = tasks.filter((t) => t.status === "done").length;
-    return `<div class="card"><div class="meta">${esc(p.kind)} · owner ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ${hrs} h/wk open` : ""}${p.cycle ? " · recurring" : ""}</div>
+    return `<div class="card"><div class="meta">${esc(p.kind)} · ${leadLabel(p.kind)} ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ${hrs} h/wk open` : ""}${p.cycle ? " · recurring" : ""}</div>
       <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span>
         ${p.status === "proposed" && can("project.edit") ? `<button class="small" data-approve="${p.id}">Approve</button>` : ""}</h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
@@ -258,6 +258,7 @@ function renderProjects() {
   $("#proj-note").textContent = full ? "" : "Your project goes in as a proposal. An admin approves it before it joins the agenda.";
   $("#proj-submit").textContent = full ? "Add project" : "Propose project";
 }
+const leadLabel = (kind) => kind === "research" ? "PI" : kind === "operations" ? "responsible" : "lead";
 function renderTemplates() {
   if (!can("workflow.edit")) return;
   const tpls = [...(S.workflow_templates || [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -458,20 +459,60 @@ function renderProfile() {
   renderPrSkills(); $("#pr-msg").textContent = "";
   $("#pr-save").textContent = profileDone() ? "Save profile" : "Save and continue";
 }
+// skill picker: type to filter the fixed list; a new skill needs a deliberate "Add new skill" choice
+const normSkill = (v) => String(v || "").trim().toLowerCase().replace(/[\s_]+/g, "-").slice(0, 60);
+function skillPicker(input, onPick, msg) {
+  input.removeAttribute("list");
+  input.parentElement.style.position = "relative";
+  const box = document.createElement("div"); box.className = "sk-menu"; box.hidden = true; box.setAttribute("role", "listbox");
+  input.parentElement.appendChild(box);
+  let items = [], active = -1;
+  const pick = (it) => { onPick(it); input.value = ""; box.hidden = true; if (msg) msg.textContent = ""; input.focus(); };
+  const render = () => {
+    const v = normSkill(input.value);
+    if (!v) { box.hidden = true; items = []; return; }
+    const vocab = S.skill_vocabulary;
+    const hits = vocab.filter((x) => x.skill.includes(v) || (x.description || "").toLowerCase().includes(v.replace(/-/g, " ")))
+      .sort((a, b) => (b.skill.startsWith(v) - a.skill.startsWith(v)) || a.skill.localeCompare(b.skill)).slice(0, 8);
+    items = hits.map((x) => ({ skill: x.skill }));
+    if (!vocab.some((x) => x.skill === v)) items.push({ skill: v, new: true });
+    if (active >= items.length || (active >= 0 && items[active].new && hits.length)) active = hits.length ? 0 : -1;
+    if (active < 0 && hits.length) active = 0;
+    box.innerHTML = (hits.length ? "" : `<div class="sk-none">Not on the list.</div>`) + items.map((it, i) => `<button type="button" role="option" data-i="${i}" class="${i === active ? "on " : ""}${it.new ? "new" : ""}">${it.new ? `+ Add new skill “${esc(it.skill)}”` : esc(it.skill)}</button>`).join("");
+    box.querySelectorAll("[data-i]").forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => pick(items[+b.dataset.i]); });
+    box.hidden = false;
+  };
+  input.oninput = () => { active = -1; render(); if (msg) msg.textContent = ""; };
+  input.onfocus = render;
+  input.onblur = () => setTimeout(() => (box.hidden = true), 100);
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!items.length) return; active = (active + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; render(); }
+    else if (e.key === "Escape") box.hidden = true;
+    else if (e.key === "Enter") {
+      e.preventDefault(); if (!input.value.trim()) return;
+      if (active >= 0 && items[active]) pick(items[active]);
+      else if (msg) msg.textContent = `"${normSkill(input.value)}" isn't on the skills list. Pick one from the list, or choose "Add new skill".`;
+    }
+  };
+}
+const unpicked = (input, msg) => {
+  if (!input.value.trim()) return false;
+  msg.textContent = `Pick "${input.value.trim()}" from the skills list, choose "Add new skill", or clear it.`; input.focus(); return true;
+};
+const chipText = (s) => `${esc(s.skill)}${s.new ? " <em>(new)</em>" : ""}${s.level ? " · " + s.level : ""}`;
+
 function renderPrSkills() {
-  $("#pr-skill-chips").innerHTML = prSkills.map((s, i) => `<span class="chip-x">${esc(s.skill)}${s.level ? " · " + s.level : ""}<button type="button" data-rmp="${i}" aria-label="Remove ${esc(s.skill)}">×</button></span>`).join("");
+  $("#pr-skill-chips").innerHTML = prSkills.map((s, i) => `<span class="chip-x">${chipText(s)}<button type="button" data-rmp="${i}" aria-label="Remove ${esc(s.skill)}">×</button></span>`).join("");
   $("#pr-skill-chips").querySelectorAll("[data-rmp]").forEach((b) => (b.onclick = () => { prSkills.splice(+b.dataset.rmp, 1); renderPrSkills(); }));
 }
-function addPrSkill() {
-  const skill = $("#pr-skill").value.trim().toLowerCase().replace(/[\s_]+/g, "-"); if (!skill) return;
-  prSkills = prSkills.filter((s) => s.skill !== skill).concat({ skill, level: $("#pr-skill-level").value ? +$("#pr-skill-level").value : null });
-  $("#pr-skill").value = ""; $("#pr-skill-level").value = ""; $("#pr-msg").textContent = ""; renderPrSkills();
-}
-$("#pr-skill").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addPrSkill(); } };
+skillPicker($("#pr-skill"), (it) => {
+  prSkills = prSkills.filter((s) => s.skill !== it.skill).concat({ ...it, level: $("#pr-skill-level").value ? +$("#pr-skill-level").value : null });
+  $("#pr-skill-level").value = ""; renderPrSkills();
+}, $("#pr-msg"));
 $("#pr-hours").oninput = () => ($("#pr-msg").textContent = "");
 $("#nudge-go").onclick = () => tab("profile");
 $("#profile-form").onsubmit = async (e) => {
-  e.preventDefault(); addPrSkill();
+  e.preventDefault(); if (unpicked($("#pr-skill"), $("#pr-msg"))) return;
   const hours = $("#pr-hours").value;
   if (hours === "" || +hours < 0 || +hours > 80) { $("#pr-msg").textContent = "Enter the hours per week you can give (0–80)."; return; }
   if (!prSkills.length) { $("#pr-msg").textContent = "Add at least one skill."; return; }
@@ -509,20 +550,18 @@ function openPerson(pid) {
   $("#pf-msg").textContent = ""; $("#person-dialog").showModal(); $("#pf-name").focus();
 }
 function renderPfSkills() {
-  $("#pf-skill-chips").innerHTML = pfSkills.map((s, i) => `<span class="chip-x">${esc(s.skill)}${s.level ? " · " + s.level : ""}<button type="button" data-rms="${i}" aria-label="Remove ${esc(s.skill)}">×</button></span>`).join("");
+  $("#pf-skill-chips").innerHTML = pfSkills.map((s, i) => `<span class="chip-x">${chipText(s)}<button type="button" data-rms="${i}" aria-label="Remove ${esc(s.skill)}">×</button></span>`).join("");
   $("#pf-skill-chips").querySelectorAll("[data-rms]").forEach((b) => (b.onclick = () => { pfSkills.splice(+b.dataset.rms, 1); renderPfSkills(); }));
 }
-function addPfSkill() {
-  const skill = $("#pf-skill").value.trim().toLowerCase().replace(/[\s_]+/g, "-"); if (!skill) return;
-  pfSkills = pfSkills.filter((s) => s.skill !== skill).concat({ skill, level: $("#pf-skill-level").value ? +$("#pf-skill-level").value : null });
-  $("#pf-skill").value = ""; $("#pf-skill-level").value = ""; renderPfSkills();
-}
-$("#pf-skill").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addPfSkill(); } };
+skillPicker($("#pf-skill"), (it) => {
+  pfSkills = pfSkills.filter((s) => s.skill !== it.skill).concat({ ...it, level: $("#pf-skill-level").value ? +$("#pf-skill-level").value : null });
+  $("#pf-skill-level").value = ""; renderPfSkills();
+}, $("#pf-msg"));
 $("#add-person").onclick = () => openPerson(null);
 $("#pf-cancel").onclick = () => $("#person-dialog").close();
 ["#pf-name", "#pf-email", "#pf-level"].forEach((s) => ($(s).oninput = () => ($("#pf-msg").textContent = "")));
 $("#person-form").onsubmit = async (e) => {
-  e.preventDefault(); addPfSkill();
+  e.preventDefault(); if (unpicked($("#pf-skill"), $("#pf-msg"))) return;
   const name = $("#pf-name").value.trim(), email = $("#pf-email").value.trim(), level = $("#pf-level").value.trim() || "volunteer";
   if (!name) { $("#pf-msg").textContent = "Enter a name."; return; }
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("#pf-msg").textContent = "That email doesn't look right."; return; }
