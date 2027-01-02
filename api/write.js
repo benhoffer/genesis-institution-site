@@ -15,9 +15,9 @@ const RULES = {
     update: (u) => can(u, "project.edit") && ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
   },
   tasks: {
-    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due"],
+    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on"],
     insert: (u) => can(u, "task.create") && {},
-    update: (u, old) => can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due"]
+    update: (u, old) => can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on"]
       : old.assignee_id === u.id && ["status"],
   },
   skill_vocabulary: {
@@ -36,15 +36,15 @@ const RULES = {
     update: (u) => isAdmin(u) && ["status"],
   },
   workflow_templates: {
-    cols: ["name", "description"],
+    cols: ["name", "description", "repeat_years", "anchor_year", "due_month", "due_day", "lead_days", "default_assignee_id", "default_kind"],
     insert: (u) => can(u, "workflow.edit") && {},
-    update: (u) => can(u, "workflow.edit") && ["name", "description"],
+    update: (u) => can(u, "workflow.edit") && ["name", "description", "repeat_years", "anchor_year", "due_month", "due_day", "lead_days", "default_assignee_id", "default_kind"],
     remove: (u) => can(u, "workflow.edit"),
   },
   workflow_steps: {
-    cols: ["template_id", "position", "description", "skill", "hours_per_week", "due_offset_days"],
+    cols: ["template_id", "position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions"],
     insert: (u) => can(u, "workflow.edit") && {},
-    update: (u) => can(u, "workflow.edit") && ["position", "description", "skill", "hours_per_week", "due_offset_days"],
+    update: (u) => can(u, "workflow.edit") && ["position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions"],
     remove: (u) => can(u, "workflow.edit"),
   },
   documents: {
@@ -73,12 +73,11 @@ export default async function handler(req, res) {
     const cols = Object.keys(data);
     const [r] = await q(`insert into ${table} (${cols.join(", ")}) values (${cols.map((_, i) => "$" + (i + 1)).join(", ")}) returning *`, Object.values(data));
     if (table === "projects" && req.body.template_id) {
-      // start from a workflow template: one task per step, due dates counted from the project start
-      r.tasks = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status)
-        select $1, s.description, s.skill, s.hours_per_week,
-               case when s.due_offset_days is null then null else coalesce($2::date, current_date) + s.due_offset_days end, 'open'
-        from workflow_steps s where s.template_id = $3 order by s.position returning *`, [r.id, r.start_date, req.body.template_id]);
+      await q(`update projects set template_id = $1 where id = $2`, [req.body.template_id, r.id]);
+      r.template_id = req.body.template_id;
+      r.tasks = await expandTemplate(r, req.body.template_id);
     }
+    if (table === "workflow_templates" && req.body.from_project) r.steps = await saveAsTemplate(r.id, req.body.from_project);
     return res.status(200).json(clean(table, r));
   }
   if (op === "update") {
@@ -99,4 +98,38 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
   fail(res, 400, "Unknown op");
+}
+
+// A project started from a template gets one task per step, in order, with the step's prerequisites
+// turned into task dependencies and due dates counted from the project start.
+export async function expandTemplate(project, templateId, defaultAssignee = null) {
+  const steps = await q(`select * from workflow_steps where template_id = $1 order by position`, [templateId]);
+  const start = project.start_date ? new Date(project.start_date) : new Date();
+  const ids = [], tasks = [];
+  for (const [i, s] of steps.entries()) {
+    const after = s.after_positions == null ? (i > 0 ? [i - 1] : []) : s.after_positions.map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
+    const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
+    const [t] = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status, position, depends_on)
+      values ($1,$2,$3,$4,$5,'open',$6,$7) returning *`, [project.id, s.description, s.skill, s.hours_per_week, due, i, after.map((j) => ids[j])]);
+    if (defaultAssignee) { await q(`update tasks set assignee_id = $1 where id = $2`, [defaultAssignee, t.id]); t.assignee_id = defaultAssignee; }
+    ids.push(t.id); tasks.push(t);
+  }
+  return tasks;
+}
+
+// Save a project's tasks, order and dependencies as a reusable template.
+async function saveAsTemplate(templateId, projectId) {
+  const [p] = await q(`select start_date from projects where id = $1`, [projectId]);
+  const tasks = await q(`select * from tasks where project_id = $1 order by position, description`, [projectId]);
+  const idx = new Map(tasks.map((t, i) => [t.id, i]));
+  const start = p?.start_date ? new Date(p.start_date) : null;
+  const steps = [];
+  for (const [i, t] of tasks.entries()) {
+    const offset = start && t.due ? Math.round((new Date(t.due) - start) / 864e5) : null;
+    const after = (t.depends_on || []).map((d) => idx.get(d)).filter((j) => j != null);
+    const [s] = await q(`insert into workflow_steps (template_id, position, description, skill, hours_per_week, due_offset_days, after_positions)
+      values ($1,$2,$3,$4,$5,$6,$7) returning *`, [templateId, i, t.description, t.skill, t.hours_per_week, offset, after]);
+    steps.push(s);
+  }
+  return steps;
 }

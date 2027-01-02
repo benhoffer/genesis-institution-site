@@ -50,7 +50,9 @@ create table tasks (
   hours_per_week numeric, weeks int,
   assignee_id text references people(id),
   status text not null default 'open',
-  due date
+  due date,
+  position int not null default 0,
+  depends_on uuid[] not null default '{}'   -- task ids that must be done first
 );
 create table announcements (
   id uuid primary key default gen_random_uuid(),
@@ -107,8 +109,18 @@ create table workflow_templates (
   id uuid primary key default gen_random_uuid(),
   name text not null unique,
   description text,
-  created_at timestamptz default now()
+  created_at timestamptz default now(),
+  -- recurring (e.g. annual filings): a project is created automatically lead_days before each deadline
+  repeat_years int,            -- null = not recurring; 1 = every year; 2 = every other year
+  anchor_year int,             -- a year the deadline falls in (for every-other-year schedules)
+  due_month int, due_day int,  -- the deadline
+  lead_days int default 60,    -- start this many days before the deadline
+  default_assignee_id text references people(id) on delete set null,
+  default_kind text default 'operations'
 );
+alter table projects add column template_id uuid references workflow_templates(id) on delete set null;
+alter table projects add column cycle text;
+create unique index projects_template_cycle on projects (template_id, cycle) where template_id is not null and cycle is not null;
 create table workflow_steps (
   id uuid primary key default gen_random_uuid(),
   template_id uuid references workflow_templates(id) on delete cascade,
@@ -116,5 +128,6 @@ create table workflow_steps (
   description text not null,
   skill text references skill_vocabulary(skill),
   hours_per_week numeric,
-  due_offset_days int   -- days after the project's start
+  due_offset_days int,  -- days after the project's start
+  after_positions int[] -- steps that must finish first; null = the previous step, '{}' = none
 );

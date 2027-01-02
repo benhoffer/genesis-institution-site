@@ -24,10 +24,12 @@ function demoDb(seed) {
       const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r);
       if (t === "projects" && extra.template_id) {
         const start = new Date();
-        r.tasks = T.workflow_steps.filter((s) => s.template_id === extra.template_id).sort((a, b) => a.position - b.position).map((s) => {
+        const steps = T.workflow_steps.filter((s) => s.template_id === extra.template_id).sort((a, b) => a.position - b.position), ids = [];
+        r.tasks = steps.map((s, i) => {
+          const after = s.after_positions == null ? (i > 0 ? [i - 1] : []) : s.after_positions.map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
           const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
-          const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open" };
-          T.tasks.push(task); return task;
+          const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open", position: i, depends_on: after.map((j) => ids[j]) };
+          ids.push(task.id); T.tasks.push(task); return task;
         });
       }
       return structuredClone(r);
@@ -174,7 +176,9 @@ function renderHome() {
   }));
 
   const mine = S.tasks.filter((t) => t.assignee_id === me.id && t.status !== "done");
-  $("#my-tasks").innerHTML = mine.map((t) => taskRow(t, true)).join("") || `<p class="muted">Nothing assigned.</p>`;
+  const ready = mine.filter((t) => state(t) !== "blocked"), waiting = mine.filter((t) => state(t) === "blocked");
+  $("#my-tasks").innerHTML = !mine.length ? `<p class="muted">Nothing assigned.</p>`
+    : `${ready.length ? `<h3>Ready now</h3>${ready.map((t) => taskRow(t, true)).join("")}` : ""}${waiting.length ? `<h3 style="margin-top:12px">Waiting on others</h3>${waiting.map((t) => taskRow(t, true)).join("")}` : ""}`;
   wireTaskSelects($("#my-tasks"));
 }
 
@@ -185,14 +189,27 @@ $("#ann-form").onsubmit = async (e) => {
 };
 
 // ---------- projects ----------
+// workflow state: a task is blocked until every task it depends on is done
+const projTasks = (pid) => S.tasks.filter((t) => t.project_id === pid).sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || String(a.description).localeCompare(b.description));
+const taskNo = (t) => projTasks(t.project_id).findIndex((x) => x.id === t.id) + 1;
+const deps = (t) => (t.depends_on || []).map((id) => S.tasks.find((x) => x.id === id)).filter(Boolean);
+function state(t) {
+  if (t.status === "done") return "done";
+  if (deps(t).some((d) => d.status !== "done")) return "blocked";
+  return t.status === "in_progress" ? "in_progress" : "ready";
+}
 function taskRow(t, showProject) {
   const canEdit = can("task.edit_any") || t.assignee_id === me.id;
+  const st = state(t);
   const proj = showProject ? ` <span class="muted">· ${esc(S.projects.find((p) => p.id === t.project_id)?.name || "")}</span>` : "";
+  const waiting = deps(t).filter((d) => d.status !== "done");
+  const depText = st === "blocked" ? `waiting on ${waiting.map((d) => `#${taskNo(d)}${d.assignee_id ? " (" + nameOf(d.assignee_id) + ")" : ""}`).join(", ")}`
+    : deps(t).length ? `after ${deps(t).map((d) => "#" + taskNo(d)).join(", ")}` : "";
   const status = canEdit
     ? `<input data-task="${t.id}" list="dl-taskstatus" value="${esc(label(t.status))}" aria-label="Task status" />`
-    : `<span class="pill ${cls(t.status)}">${esc(label(t.status))}</span>`;
-  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned"].filter(Boolean).join(" · ");
-  return `<div class="task"><div>${esc(t.description)}${proj}<div class="muted">${esc(meta)}</div></div>${status}</div>`;
+    : "";
+  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned", depText].filter(Boolean).join(" · ");
+  return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div></div>${status}</div>`;
 }
 function wireTaskSelects(root) {
   root.querySelectorAll("[data-task]").forEach((s) => (s.onchange = async () => {
@@ -209,16 +226,28 @@ function renderProjects() {
   $("#proj-list").innerHTML = list.map((p) => {
     const tasks = S.tasks.filter((t) => t.project_id === p.id);
     const hrs = tasks.filter((t) => t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
-    return `<div class="card"><div class="meta">${esc(p.kind)} · owner ${esc(nameOf(p.owner_id))}${hrs ? ` · ${hrs} h/wk open` : ""}</div>
+    const done = tasks.filter((t) => t.status === "done").length;
+    return `<div class="card"><div class="meta">${esc(p.kind)} · owner ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ${hrs} h/wk open` : ""}${p.cycle ? " · recurring" : ""}</div>
       <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span>
         ${p.status === "proposed" && can("project.edit") ? `<button class="small" data-approve="${p.id}">Approve</button>` : ""}</h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
-      <div>${tasks.map((t) => taskRow(t)).join("")}</div>
-      ${can("task.create") ? taskForm(p.id) : ""}</div>`;
+      <div>${projTasks(p.id).map((t) => taskRow(t)).join("")}</div>
+      ${can("task.create") ? taskForm(p.id) : ""}
+      ${can("workflow.edit") && tasks.length ? `<div class="row-end" style="margin-top:6px"><button class="small ghost" data-savetpl="${p.id}">Save as workflow template</button></div>` : ""}</div>`;
   }).join("") || `<p class="muted">No projects yet.</p>`;
   wireTaskSelects($("#proj-list"));
   $("#proj-list").querySelectorAll("form[data-proj]").forEach((f) => (f.onsubmit = addTask));
   $("#proj-list").querySelectorAll("input[name=skill]").forEach((s) => { s.oninput = () => suggest(s.form); suggest(s.form); });
+  $("#proj-list").querySelectorAll("[data-savetpl]").forEach((b) => (b.onclick = async () => {
+    const pr = S.projects.find((x) => x.id === b.dataset.savetpl);
+    const name = prompt("Name for this workflow template:", pr.name); if (!name?.trim()) return;
+    try {
+      const r = await db.insert("workflow_templates", { name: name.trim(), description: "From project: " + pr.name }, { from_project: pr.id });
+      const steps = r.steps || []; delete r.steps;
+      S.workflow_templates.push(r); S.workflow_steps.push(...steps); fillLists(); renderProjects();
+      alert(`Saved "${r.name}" with ${steps.length} steps.`);
+    } catch (x) { alert("Couldn't save: " + x.message); }
+  }));
   $("#proj-list").querySelectorAll("[data-approve]").forEach((b) => (b.onclick = async () => {
     await db.update("projects", { id: b.dataset.approve }, { status: "idea" });
     S.projects.find((p) => p.id === b.dataset.approve).status = "idea"; renderProjects();
@@ -234,14 +263,41 @@ function renderTemplates() {
   const tpls = [...(S.workflow_templates || [])].sort((a, b) => a.name.localeCompare(b.name));
   $("#tpl-list").innerHTML = tpls.map((t) => {
     const steps = (S.workflow_steps || []).filter((s) => s.template_id === t.id).sort((a, b) => a.position - b.position);
+    const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const rec = t.repeat_years ? `Repeats ${t.repeat_years === 1 ? "every year" : `every ${t.repeat_years} years`}${t.anchor_year && t.repeat_years > 1 ? ` (from ${t.anchor_year})` : ""} · due ${MONTHS[t.due_month - 1]} ${t.due_day} · starts ${t.lead_days ?? 60} days before${t.default_assignee_id ? " · assigned to " + nameOf(t.default_assignee_id) : ""}` : "One-off: used when you create a project";
     return `<div class="card"><h3>${esc(t.name)}</h3>${t.description ? `<div class="muted">${esc(t.description)}</div>` : ""}
+      <div class="meta">${esc(rec)} <button class="small ghost" data-rec="${t.id}">${t.repeat_years ? "Change schedule" : "Make recurring"}</button></div>
+      <form class="rec-form" data-recform="${t.id}" hidden>
+        <label>Repeat every<select name="every"><option value="">never (one-off)</option><option value="1"${t.repeat_years === 1 ? " selected" : ""}>1 year</option><option value="2"${t.repeat_years === 2 ? " selected" : ""}>2 years</option></select></label>
+        <label>Deadline month<input name="month" type="number" min="1" max="12" value="${t.due_month ?? ""}" /></label>
+        <label>Day<input name="day" type="number" min="1" max="31" value="${t.due_day ?? ""}" /></label>
+        <label>Start days before<input name="lead" type="number" min="0" max="365" value="${t.lead_days ?? 60}" /></label>
+        <label>First year (for every 2 years)<input name="anchor" type="number" min="2026" max="2100" value="${t.anchor_year ?? ""}" /></label>
+        <label>Assign tasks to<input name="assignee" list="dl-people" value="${esc(t.default_assignee_id ? nameOf(t.default_assignee_id) : "")}" /></label>
+        <button class="small">Save schedule</button><span class="field-err" aria-live="polite"></span>
+      </form>
       <div>${steps.map((s, i) => `<div class="step"><span class="n">${i + 1}</span><span>${esc(s.description)}</span>
-        <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`].filter(Boolean).join(" · ")}</span>
+        <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`,
+          s.after_positions == null ? (i ? `after ${i}` : "") : s.after_positions.length ? `after ${s.after_positions.map((p) => steps.findIndex((x) => x.position === p) + 1).join(", ")}` : "no prerequisite"].filter(Boolean).join(" · ")}</span>
         <button data-rmstep="${s.id}" aria-label="Delete step">×</button></div>`).join("") || `<p class="muted">No steps yet.</p>`}</div>
       <form class="step-form" data-tpl="${t.id}"><input name="description" placeholder="New step" required />
         <input name="skill" list="dl-skills" placeholder="Skill" /><input name="offset" type="number" min="0" placeholder="Day" title="Days after the project starts" />
+        <input name="after" placeholder="After step #" title="Steps that must finish first, e.g. 2,3. Blank: the previous step. 0: none." />
         <button class="small">Add step</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form></div>`;
   }).join("");
+  $("#tpl-list").querySelectorAll("[data-rec]").forEach((b) => (b.onclick = () => { const f = $(`[data-recform="${b.dataset.rec}"]`); f.hidden = !f.hidden; }));
+  $("#tpl-list").querySelectorAll("form[data-recform]").forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault(); const err = f.querySelector(".field-err"); err.textContent = "";
+    const every = f.every.value ? +f.every.value : null, month = +f.month.value, day = +f.day.value;
+    if (every && !(month >= 1 && month <= 12 && day >= 1 && day <= 31)) { err.textContent = "Give the deadline's month (1–12) and day."; return; }
+    if (every === 2 && !f.anchor.value) { err.textContent = "For every 2 years, give a year the deadline falls in."; return; }
+    const who = f.assignee.value.trim() ? byName(f.assignee.value) : null;
+    if (f.assignee.value.trim() && !who) { err.textContent = `"${f.assignee.value}" isn't in the directory.`; return; }
+    const patch = { repeat_years: every, due_month: every ? month : null, due_day: every ? day : null, lead_days: +f.lead.value || 60,
+      anchor_year: f.anchor.value ? +f.anchor.value : null, default_assignee_id: who?.id || null };
+    try { await db.update("workflow_templates", { id: f.dataset.recform }, patch); Object.assign(S.workflow_templates.find((t) => t.id === f.dataset.recform), patch); renderTemplates(); }
+    catch (x) { err.textContent = "Couldn't save: " + x.message; }
+  }));
   $("#tpl-list").querySelectorAll("[data-rmstep]").forEach((b) => (b.onclick = async () => {
     await db.remove("workflow_steps", b.dataset.rmstep);
     S.workflow_steps = S.workflow_steps.filter((s) => s.id !== b.dataset.rmstep); renderTemplates();
@@ -250,10 +306,18 @@ function renderTemplates() {
     e.preventDefault(); const err = f.querySelector(".field-err");
     const skill = f.skill.value.trim() ? slug(f.skill.value).replace(/_/g, "-") : null;
     if (skill && !S.skill_vocabulary.some((v) => v.skill === skill)) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
-    const pos = Math.max(-1, ...(S.workflow_steps || []).filter((s) => s.template_id === f.dataset.tpl).map((s) => s.position)) + 1;
+    const tsteps = (S.workflow_steps || []).filter((s) => s.template_id === f.dataset.tpl).sort((a, b) => a.position - b.position);
+    const pos = Math.max(-1, ...tsteps.map((s) => s.position)) + 1, raw = f.after.value.trim();
+    let after_positions = null;
+    if (/^(0|none|-)$/i.test(raw)) after_positions = [];
+    else if (raw) {
+      const nums = raw.split(/[\s,]+/).map(Number);
+      if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > tsteps.length)) { err.textContent = `"After" must be step numbers between 1 and ${tsteps.length}.`; return; }
+      after_positions = nums.map((n) => tsteps[n - 1].position);
+    }
     try {
       const r = await db.insert("workflow_steps", { template_id: f.dataset.tpl, position: pos, description: f.description.value.trim(), skill,
-        due_offset_days: f.offset.value === "" ? null : +f.offset.value });
+        due_offset_days: f.offset.value === "" ? null : +f.offset.value, after_positions });
       (S.workflow_steps ||= []).push(r); renderTemplates();
     } catch (x) { err.textContent = "Couldn't add: " + x.message; }
   }));
@@ -267,11 +331,12 @@ $("#tpl-form").onsubmit = async (e) => {
 };
 
 function taskForm(pid) {
-  return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1.1fr .6fr .6fr 1.4fr auto;gap:6px;margin-top:8px">
+  return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1.1fr .55fr .55fr 1.3fr .6fr auto;gap:6px;margin-top:8px">
     <input name="description" placeholder="New task" required />
     <input name="skill" list="dl-skills" placeholder="Skill: pick or type" />
     <input name="hours" type="number" min="0" step="0.5" placeholder="h/wk" /><input name="weeks" type="number" min="0" placeholder="wks" />
     <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: pick or type" /><datalist id="dl-asg-${pid}"></datalist>
+    <input name="after" placeholder="After #" title="Task numbers that must be done first, e.g. 2,3. Blank: the previous task. 0: none." />
     <button class="small">Add</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
 }
 // committed hours = open tasks assigned to the person
@@ -296,7 +361,17 @@ async function addTask(e) {
       if (!can("skill.add")) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
       S.skill_vocabulary.push(await db.insert("skill_vocabulary", { skill, description: null })); fillLists();
     }
-    const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill,
+    const existing = projTasks(f.dataset.proj), raw = f.after.value.trim();
+    let depends_on;
+    if (!raw) depends_on = existing.length ? [existing.at(-1).id] : [];
+    else if (/^(0|none|-)$/i.test(raw)) depends_on = [];
+    else {
+      const nums = raw.split(/[\s,]+/).map(Number);
+      if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > existing.length)) { err.textContent = `"After" must be task numbers between 1 and ${existing.length}, e.g. 2,3.`; return; }
+      depends_on = nums.map((n) => existing[n - 1].id);
+    }
+    const position = existing.length ? Math.max(...existing.map((t) => t.position ?? 0)) + 1 : 0;
+    const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill, position, depends_on,
       hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, status: "open" });
     S.tasks.push(r); renderProjects();
   } catch (x) { err.textContent = "Couldn't add: " + x.message; }

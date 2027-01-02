@@ -11,6 +11,7 @@ import data from "../api/data.js";
 import write from "../api/write.js";
 import personApi from "../api/person.js";
 import profileApi from "../api/profile.js";
+import { runRecurring } from "../api/cron.js";
 
 const SEED = process.env.SEED || `${process.env.HOME}/work/projects/genesis-501c3/02_governance/org/seed.sql`;
 const pg = new PGlite();
@@ -64,13 +65,28 @@ assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "
 // workflow templates: project created from a template gets its steps as tasks; only admins edit templates
 const tpl = d.tables.workflow_templates.find((t) => t.name === "Grant application");
 const gp = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant", kind: "operations", status: "active", start_date: "2027-02-01" }, template_id: tpl.id });
-assert.equal(gp.body.tasks.length, 6); assert.equal(gp.body.tasks[0].due, undefined === 1 ? 0 : gp.body.tasks[0].due);
+assert.equal(gp.body.tasks.length, 6);
+const [g0, g1, g2, g3] = gp.body.tasks;
+assert.deepEqual(g1.depends_on, [g0.id]); assert.deepEqual(g2.depends_on, [g0.id]); assert.deepEqual([...g3.depends_on].sort(), [g1.id, g2.id].sort(), "parallel steps join");
+// save a project's workflow as a template, with its dependencies
+const saved = await w(ben, { table: "workflow_templates", op: "insert", row: { name: "NEH grant workflow" }, from_project: gp.body.id });
+assert.equal(saved.body.steps.length, 6); assert.deepEqual(saved.body.steps[3].after_positions, [1, 2]); assert.equal(gp.body.tasks[0].due, undefined === 1 ? 0 : gp.body.tasks[0].due);
 assert.ok(String(gp.body.tasks.find((t) => t.description === "Submit").due).startsWith("2027-02-22") || new Date(gp.body.tasks.find((t) => t.description === "Submit").due).toISOString().startsWith("2027-02-22"));
 assert.equal((await w(jett, { table: "workflow_steps", op: "insert", row: { template_id: tpl.id, description: "x" } })).code, 403);
 const st = await w(stroud0, { table: "workflow_steps", op: "insert", row: { template_id: tpl.id, position: 9, description: "Thank-you note", skill: "writing", due_offset_days: 30 } });
 assert.equal(st.code, 200);
 assert.equal((await w(jett, { table: "workflow_steps", op: "delete", id: st.body.id })).code, 403);
 assert.equal((await w(stroud0, { table: "workflow_steps", op: "delete", id: st.body.id })).code, 200);
+// recurring templates: cron creates each cycle's project once, at the start of its lead window
+let made = await runRecurring(new Date("2027-01-01"));
+assert.deepEqual(made.map((m) => m.name), ["Annual conflict of interest statements 2027"]);
+assert.equal((await runRecurring(new Date("2027-01-02"))).length, 0, "no duplicates");
+made = await runRecurring(new Date("2027-02-01"));
+assert.deepEqual(made.map((m) => m.name).sort(), ["Funder disclosure 2027", "Vermont biennial report 2027"]);
+assert.deepEqual((await runRecurring(new Date("2027-03-02"))).map((m) => m.name), ["Form 990 (annual return) 2027"]);
+assert.equal((await runRecurring(new Date("2028-02-15"))).some((m) => m.name.startsWith("Vermont biennial")), false, "biennial skips 2028");
+const coi = (await call(data, { cookie: ben })).body.tables.tasks.filter((t) => t.description === "Circulate the statement forms");
+assert.ok(coi.length && coi.every((t) => t.assignee_id === "stroud_b"), "default assignee");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;
