@@ -186,9 +186,11 @@ function renderHome() {
   const live = new Set(S.projects.filter((p) => p.status !== "archived").map((p) => p.id));
   const all = S.tasks.filter((t) => t.assignee_id === me.id && t.status !== "done" && live.has(t.project_id));
   const asks = all.filter((t) => t.assignment === "pending"), mine = all.filter((t) => t.assignment !== "pending");
-  const ready = mine.filter((t) => state(t) !== "blocked"), waiting = mine.filter((t) => state(t) === "blocked");
+  // blocked tasks stay off Home until their prerequisites are done (they still show on the project)
+  const ready = mine.filter((t) => state(t) !== "blocked"), later = mine.length - ready.length;
   $("#my-tasks").innerHTML = !all.length ? `<p class="muted">Nothing assigned.</p>`
-    : `${asks.length ? `<h3>Asked of you: accept or decline</h3>${asks.map((t) => taskRow(t, true)).join("")}` : ""}${ready.length ? `<h3>Ready now</h3>${ready.map((t) => taskRow(t, true)).join("")}` : ""}${waiting.length ? `<h3 style="margin-top:12px">Waiting on others</h3>${waiting.map((t) => taskRow(t, true)).join("")}` : ""}`;
+    : !asks.length && !ready.length && later ? `<p class="muted">Nothing to do right now. ${later} task${later > 1 ? "s" : ""} will appear here once what they wait on is done.</p>`
+    : `${asks.length ? `<h3>Asked of you: accept or decline</h3>${asks.map((t) => taskRow(t, true)).join("")}` : ""}${ready.length ? `<h3>Ready now</h3>${ready.map((t) => taskRow(t, true)).join("")}` : ""}${later ? `<p class="muted" style="margin-top:8px">${later} more task${later > 1 ? "s" : ""} will appear here once what they wait on is done.</p>` : ""}`;
   wireTaskSelects($("#my-tasks"));
 }
 
