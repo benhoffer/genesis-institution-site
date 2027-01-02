@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/admin.css?v=19" />
+  <link rel="stylesheet" href="/admin/admin.css?v=20" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
 </head>
 <body>
@@ -204,6 +204,11 @@
       <div id="doc-list"></div>
     </section>
   </main>
+  <footer class="portal-foot">
+    <span></span>
+    <span class="portal-tagline">Public Research for Political and Environmental Security</span>
+    <span class="foot-end"><button id="fb-open" class="fb-button" hidden>Feedback</button></span>
+  </footer>
 
   <datalist id="dl-kind"><option value="research"><option value="editorial"><option value="operations"></datalist>
   <datalist id="dl-templates"></datalist>
@@ -237,7 +242,6 @@
   </dialog>
   <datalist id="dl-levels"></datalist>
 
-  <button id="fb-open" class="fb-button" hidden>Feedback</button>
   <dialog id="fb-dialog">
     <form id="fb-form" novalidate>
       <h3>Feedback on the portal</h3>
