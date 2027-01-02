@@ -101,3 +101,20 @@ create table feedback (
   status text not null default 'new',
   created_at timestamptz default now()
 );
+
+-- workflow templates: reusable step lists; a new research or operations project can start from one
+create table workflow_templates (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  description text,
+  created_at timestamptz default now()
+);
+create table workflow_steps (
+  id uuid primary key default gen_random_uuid(),
+  template_id uuid references workflow_templates(id) on delete cascade,
+  position int not null default 0,
+  description text not null,
+  skill text references skill_vocabulary(skill),
+  hours_per_week numeric,
+  due_offset_days int   -- days after the project's start
+);

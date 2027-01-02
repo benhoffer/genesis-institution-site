@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/admin.css?v=5" />
+  <link rel="stylesheet" href="/admin/admin.css?v=6" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
 </head>
 <body>
@@ -96,11 +96,22 @@
           <input id="proj-kind" list="dl-kind" placeholder="Kind: pick or type" />
           <input id="proj-status" list="dl-status" placeholder="Status: pick or type" />
         </div>
+        <input id="proj-template" list="dl-templates" placeholder="Start from a workflow template (optional)" aria-describedby="proj-note" />
         <textarea id="proj-desc" rows="2" placeholder="Description"></textarea>
         <p id="proj-note" class="muted"></p>
         <button type="submit" id="proj-submit">Add project</button>
       </form>
       <div id="proj-list"></div>
+      <div data-cap="workflow.edit" hidden>
+        <h2 style="margin-top:32px">Workflow templates</h2>
+        <p class="muted">Reusable step lists. Pick one when creating a project and its steps become tasks, with due dates counted from the start.</p>
+        <div id="tpl-list"></div>
+        <form id="tpl-form" class="card two">
+          <input id="tpl-name" placeholder="New template name" required />
+          <input id="tpl-desc" placeholder="What it's for" />
+          <button type="submit" style="grid-column:1/-1">Add template</button>
+        </form>
+      </div>
     </section>
 
     <section id="view-people" class="view" hidden>
@@ -127,7 +138,8 @@
     </section>
   </main>
 
-  <datalist id="dl-kind"><option value="research"><option value="operations"><option value="workflow"></datalist>
+  <datalist id="dl-kind"><option value="research"><option value="operations"></datalist>
+  <datalist id="dl-templates"></datalist>
   <datalist id="dl-status"></datalist>
   <datalist id="dl-taskstatus"><option value="open"><option value="in progress"><option value="blocked"><option value="done"></datalist>
   <datalist id="dl-docstatus"><option value="reference"><option value="to sign"><option value="signed"></datalist>
@@ -180,6 +192,6 @@
   </dialog>
 
   <script>if (["localhost","127.0.0.1"].includes(location.hostname)) document.write('<script src="/admin/demo-data.js"><\/script>')</script>
-  <script type="module" src="/admin/admin.js?v=7"></script>
+  <script type="module" src="/admin/admin.js?v=8"></script>
 </body>
 </html>

@@ -35,6 +35,18 @@ const RULES = {
     insert: (u, row) => row.body?.trim() && { person_id: u.id, status: "new" },
     update: (u) => isAdmin(u) && ["status"],
   },
+  workflow_templates: {
+    cols: ["name", "description"],
+    insert: (u) => can(u, "workflow.edit") && {},
+    update: (u) => can(u, "workflow.edit") && ["name", "description"],
+    remove: (u) => can(u, "workflow.edit"),
+  },
+  workflow_steps: {
+    cols: ["template_id", "position", "description", "skill", "hours_per_week", "due_offset_days"],
+    insert: (u) => can(u, "workflow.edit") && {},
+    update: (u) => can(u, "workflow.edit") && ["position", "description", "skill", "hours_per_week", "due_offset_days"],
+    remove: (u) => can(u, "workflow.edit"),
+  },
   documents: {
     cols: ["title", "signer_ids", "status", "note"],
     insert: () => false, // uploads create documents via /api/upload
@@ -60,6 +72,13 @@ export default async function handler(req, res) {
     Object.assign(data, forced);
     const cols = Object.keys(data);
     const [r] = await q(`insert into ${table} (${cols.join(", ")}) values (${cols.map((_, i) => "$" + (i + 1)).join(", ")}) returning *`, Object.values(data));
+    if (table === "projects" && req.body.template_id) {
+      // start from a workflow template: one task per step, due dates counted from the project start
+      r.tasks = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status)
+        select $1, s.description, s.skill, s.hours_per_week,
+               case when s.due_offset_days is null then null else coalesce($2::date, current_date) + s.due_offset_days end, 'open'
+        from workflow_steps s where s.template_id = $3 order by s.position returning *`, [r.id, r.start_date, req.body.template_id]);
+    }
     return res.status(200).json(clean(table, r));
   }
   if (op === "update") {
@@ -73,6 +92,11 @@ export default async function handler(req, res) {
     if (!cols.length) return fail(res, 403, "You can't change those fields");
     const [r] = await q(`update ${table} set ${cols.map((c, i) => `${c} = $${i + 1}`).join(", ")} where ${key} = $${cols.length + 1} returning *`, [...Object.values(data), id]);
     return res.status(200).json(clean(table, r));
+  }
+  if (op === "delete") {
+    if (!rule.remove || !rule.remove(u)) return fail(res, 403, "You don't have permission to do that");
+    await q(`delete from ${table} where ${key} = $1`, [id]);
+    return res.status(200).json({ ok: true });
   }
   fail(res, 400, "Unknown op");
 }

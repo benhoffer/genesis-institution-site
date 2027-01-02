@@ -1,7 +1,7 @@
 // GET: everything the signed-in person may read, in one response.
 import { q, requireUser, isAdmin } from "./_lib.js";
 
-const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "announcements"];
+const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "announcements", "workflow_templates", "workflow_steps"];
 
 export default async function handler(req, res) {
   const u = await requireUser(req, res); if (!u) return;

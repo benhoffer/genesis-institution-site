@@ -101,3 +101,9 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 #profile-fixed dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; font-size: 16px; }
 #profile-fixed dt { font: 13px var(--sans); color: var(--ink-soft); padding-top: 3px; }
 #who .me-link { background: none; border: 0; color: var(--cream); text-decoration: underline; text-underline-offset: 3px; padding: 0; font: 13px var(--sans); cursor: pointer; }
+
+.step { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px dashed var(--rule); font-size: 16px; }
+.step .n { font: 12px var(--sans); color: var(--ink-soft); }
+.step button { background: none; color: var(--ink-soft); padding: 0 6px; font-size: 15px; }
+.step-form { display: grid; grid-template-columns: 2fr 1fr .7fr auto; gap: 6px; margin-top: 8px; }
+.step-form input { font-size: 14px; padding: 5px 8px; }

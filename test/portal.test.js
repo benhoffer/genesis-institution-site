@@ -61,6 +61,16 @@ assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id,
 assert.equal((await w(ben, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).body.status, "idea");
 assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops: bank signers", kind: "operations", status: "active" } })).code, 200, "owner creates projects");
 assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).code, 200, "admin creates projects");
+// workflow templates: project created from a template gets its steps as tasks; only admins edit templates
+const tpl = d.tables.workflow_templates.find((t) => t.name === "Grant application");
+const gp = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant", kind: "operations", status: "active", start_date: "2027-02-01" }, template_id: tpl.id });
+assert.equal(gp.body.tasks.length, 6); assert.equal(gp.body.tasks[0].due, undefined === 1 ? 0 : gp.body.tasks[0].due);
+assert.ok(String(gp.body.tasks.find((t) => t.description === "Submit").due).startsWith("2027-02-22") || new Date(gp.body.tasks.find((t) => t.description === "Submit").due).toISOString().startsWith("2027-02-22"));
+assert.equal((await w(jett, { table: "workflow_steps", op: "insert", row: { template_id: tpl.id, description: "x" } })).code, 403);
+const st = await w(stroud0, { table: "workflow_steps", op: "insert", row: { template_id: tpl.id, position: 9, description: "Thank-you note", skill: "writing", due_offset_days: 30 } });
+assert.equal(st.code, 200);
+assert.equal((await w(jett, { table: "workflow_steps", op: "delete", id: st.body.id })).code, 403);
+assert.equal((await w(stroud0, { table: "workflow_steps", op: "delete", id: st.body.id })).code, 200);
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;

@@ -20,7 +20,19 @@ function demoDb(seed) {
       if (qs.get("level")) me = { ...me, access_level: qs.get("level") };
       return { me, tables: structuredClone(T) };
     },
-    insert: async (t, row) => { const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r); return r; },
+    insert: async (t, row, extra = {}) => {
+      const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r);
+      if (t === "projects" && extra.template_id) {
+        const start = new Date();
+        r.tasks = T.workflow_steps.filter((s) => s.template_id === extra.template_id).sort((a, b) => a.position - b.position).map((s) => {
+          const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
+          const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open" };
+          T.tasks.push(task); return task;
+        });
+      }
+      return structuredClone(r);
+    },
+    remove: async (t, id) => { T[t] = (T[t] || []).filter((r) => r.id !== id); },
     update: async (t, m, patch) => { (T[t] || []).filter((r) => match(r, m)).forEach((r) => Object.assign(r, patch)); },
     upload: async (file, meta, me) => {
       const r = { id: uid(), created_at: new Date().toISOString(), uploaded_by: me.id, ...meta };
@@ -57,7 +69,8 @@ function apiDb() {
   };
   return {
     session: async () => { try { return await call("/api/data"); } catch (e) { if (e.status === 401) return null; throw e; } },
-    insert: (table, row) => call("/api/write", { table, op: "insert", row }),
+    insert: (table, row, extra = {}) => call("/api/write", { table, op: "insert", row, ...extra }),
+    remove: (table, id) => call("/api/write", { table, op: "delete", id }),
     update: (table, m, patch) => call("/api/write", { table, op: "update", id: m.id ?? m.skill, patch }),
     upload: async (file, meta) => {
       const qs = new URLSearchParams({ title: meta.title, status: meta.status, signers: meta.signer_ids.join(",") });
@@ -121,6 +134,7 @@ const opts = (vals) => vals.map((v) => `<option value="${esc(v)}">`).join("");
 function fillLists() {
   $("#dl-people").innerHTML = opts(S.people.map((p) => p.name));
   $("#dl-skills").innerHTML = opts(S.skill_vocabulary.map((v) => v.skill));
+  $("#dl-templates").innerHTML = opts((S.workflow_templates || []).map((t) => t.name));
   $("#dl-status").innerHTML = opts([...new Set([...PROJECT_STATUSES, ...S.projects.map((p) => p.status)])]);
 }
 const byName = (n) => S.people.find((p) => p.name.toLowerCase() === n.trim().toLowerCase());
@@ -177,7 +191,7 @@ function taskRow(t, showProject) {
   const status = canEdit
     ? `<input data-task="${t.id}" list="dl-taskstatus" value="${esc(label(t.status))}" aria-label="Task status" />`
     : `<span class="pill ${cls(t.status)}">${esc(label(t.status))}</span>`;
-  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned"].filter(Boolean).join(" · ");
+  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned"].filter(Boolean).join(" · ");
   return `<div class="task"><div>${esc(t.description)}${proj}<div class="muted">${esc(meta)}</div></div>${status}</div>`;
 }
 function wireTaskSelects(root) {
@@ -188,7 +202,7 @@ function wireTaskSelects(root) {
   }));
 }
 function renderProjects() {
-  const kinds = ["all", ...new Set(["research", "operations", "workflow", ...S.projects.map((p) => p.kind)])];
+  const kinds = ["all", ...new Set(["research", "operations", ...S.projects.map((p) => p.kind)])];
   $("#proj-filters").innerHTML = kinds.map((k) => `<button class="chip${k === projFilter ? " on" : ""}" data-k="${k}">${k}</button>`).join("");
   $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
   const list = S.projects.filter((p) => projFilter === "all" || p.kind === projFilter);
@@ -209,11 +223,49 @@ function renderProjects() {
     await db.update("projects", { id: b.dataset.approve }, { status: "idea" });
     S.projects.find((p) => p.id === b.dataset.approve).status = "idea"; renderProjects();
   }));
+  renderTemplates();
   const full = can("project.create");
   $("#proj-status").hidden = !full;
   $("#proj-note").textContent = full ? "" : "Your project goes in as a proposal. An admin approves it before it joins the agenda.";
   $("#proj-submit").textContent = full ? "Add project" : "Propose project";
 }
+function renderTemplates() {
+  if (!can("workflow.edit")) return;
+  const tpls = [...(S.workflow_templates || [])].sort((a, b) => a.name.localeCompare(b.name));
+  $("#tpl-list").innerHTML = tpls.map((t) => {
+    const steps = (S.workflow_steps || []).filter((s) => s.template_id === t.id).sort((a, b) => a.position - b.position);
+    return `<div class="card"><h3>${esc(t.name)}</h3>${t.description ? `<div class="muted">${esc(t.description)}</div>` : ""}
+      <div>${steps.map((s, i) => `<div class="step"><span class="n">${i + 1}</span><span>${esc(s.description)}</span>
+        <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`].filter(Boolean).join(" · ")}</span>
+        <button data-rmstep="${s.id}" aria-label="Delete step">×</button></div>`).join("") || `<p class="muted">No steps yet.</p>`}</div>
+      <form class="step-form" data-tpl="${t.id}"><input name="description" placeholder="New step" required />
+        <input name="skill" list="dl-skills" placeholder="Skill" /><input name="offset" type="number" min="0" placeholder="Day" title="Days after the project starts" />
+        <button class="small">Add step</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form></div>`;
+  }).join("");
+  $("#tpl-list").querySelectorAll("[data-rmstep]").forEach((b) => (b.onclick = async () => {
+    await db.remove("workflow_steps", b.dataset.rmstep);
+    S.workflow_steps = S.workflow_steps.filter((s) => s.id !== b.dataset.rmstep); renderTemplates();
+  }));
+  $("#tpl-list").querySelectorAll("form[data-tpl]").forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault(); const err = f.querySelector(".field-err");
+    const skill = f.skill.value.trim() ? slug(f.skill.value).replace(/_/g, "-") : null;
+    if (skill && !S.skill_vocabulary.some((v) => v.skill === skill)) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
+    const pos = Math.max(-1, ...(S.workflow_steps || []).filter((s) => s.template_id === f.dataset.tpl).map((s) => s.position)) + 1;
+    try {
+      const r = await db.insert("workflow_steps", { template_id: f.dataset.tpl, position: pos, description: f.description.value.trim(), skill,
+        due_offset_days: f.offset.value === "" ? null : +f.offset.value });
+      (S.workflow_steps ||= []).push(r); renderTemplates();
+    } catch (x) { err.textContent = "Couldn't add: " + x.message; }
+  }));
+}
+$("#tpl-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await db.insert("workflow_templates", { name: $("#tpl-name").value.trim(), description: $("#tpl-desc").value.trim() || null });
+    (S.workflow_templates ||= []).push(r); e.target.reset(); fillLists(); renderTemplates();
+  } catch (x) { alert("Couldn't add template: " + x.message); }
+};
+
 function taskForm(pid) {
   return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1.1fr .6fr .6fr 1.4fr auto;gap:6px;margin-top:8px">
     <input name="description" placeholder="New task" required />
@@ -252,9 +304,15 @@ async function addTask(e) {
 $("#proj-form").onsubmit = async (e) => {
   e.preventDefault();
   const status = can("project.create") ? (slug($("#proj-status").value) || "idea") : "proposed";
+  const tname = $("#proj-template").value.trim();
+  const tpl = tname ? (S.workflow_templates || []).find((t) => t.name.toLowerCase() === tname.toLowerCase()) : null;
+  if (tname && !tpl) { $("#proj-note").textContent = `No workflow template called "${tname}". Pick one from the list or leave it blank.`; return; }
   try {
-    const r = await db.insert("projects", { name: $("#proj-name").value, kind: slug($("#proj-kind").value) || "research", status, description: $("#proj-desc").value, owner_id: me.id });
-    S.projects.push(r); e.target.reset(); fillLists(); renderProjects();
+    const r = await db.insert("projects", { name: $("#proj-name").value, kind: slug($("#proj-kind").value) || "research", status, description: $("#proj-desc").value, owner_id: me.id,
+      start_date: tpl ? new Date().toISOString().slice(0, 10) : null }, tpl ? { template_id: tpl.id } : {});
+    const tasks = r.tasks || []; delete r.tasks;
+    S.projects.push(r); S.tasks.push(...tasks); e.target.reset(); fillLists(); renderProjects();
+    if (tpl) $("#proj-note").textContent = `Created with ${tasks.length} tasks from "${tpl.name}".`;
   } catch (x) { $("#proj-note").textContent = "Couldn't add: " + x.message; }
 };
 
