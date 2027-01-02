@@ -43,4 +43,4 @@ insert into messages (id, kind, sender_id, title, body, pinned, created_at)
 delete from capabilities where action = 'project.propose';
 
 -- ===== phase 2 (after deploy): rerun phase 1's copies for anything written in between, then =====
--- drop table suggestion_comments, suggestions, workflow_steps, workflow_templates, feedback, announcements;
+-- drop table suggestion_comments, suggestions, workflow_steps, workflow_templates, feedback, announcements;  (run on live 2027-01-02)

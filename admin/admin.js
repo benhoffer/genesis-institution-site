@@ -7,7 +7,7 @@ const fmt = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short"
 let db, me, S = {};          // data layer, current person, state
 let sgFilter = "open";
 const openProj = new Set(); // projects whose task list is unfolded
-let bodyView = "board", skillFilter = null, projFilter = "all", noteTo = null;
+let bodyView = "board", skillFilter = null, projFilter = "all", noteTo = null, openThread = null;
 
 // ---------- data layers ----------
 function demoDb(seed) {
@@ -123,6 +123,7 @@ async function boot() {
   if (sess.me.caps) S.capabilities = [...S.capabilities, ...sess.me.caps.map((action) => ({ level: me.access_level, action }))];
   whoBar(me.name + (db.demo ? " (demo)" : ""));
   document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
+  $("#tab-paperwork").hidden = !seesPaperwork();
   fillLists();
   $("#tabs").hidden = false; $("#fb-open").hidden = false;
   tab(profileDone() ? (location.hash.slice(1) || "home") : "profile");
@@ -135,7 +136,7 @@ function whoBar(label) {
   $("#signout").onclick = () => db.signOut();
 }
 function tab(name) {
-  if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "profile"].includes(name) || (name === "workflows" && !can("workflow.edit"))) name = "home";
+  if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "profile"].includes(name) || (name === "workflows" && !can("workflow.edit")) || (name === "paperwork" && !seesPaperwork())) name = "home";
   location.hash = name;
   const top = ["suggestions", "workflows"].includes(name) ? "projects" : name;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === top));
@@ -190,11 +191,7 @@ function renderHome() {
   const anns = msgs("announcement").sort((a, b) => (b.pinned - a.pinned) || (b.created_at > a.created_at ? 1 : -1));
   $("#ann-list").innerHTML = anns.map((a) => `<div class="card${a.pinned ? " pinned" : ""}"><div class="meta">${a.pinned ? "PINNED · " : ""}${esc(nameOf(a.sender_id))} · ${fmt(a.created_at)}</div><h3>${esc(a.title)}</h3><div>${esc(a.body).replace(/\n/g, "<br>")}</div></div>`).join("") || `<p class="muted">No announcements yet.</p>`;
 
-  const inbox = msgs("note", (m) => m.recipient_id === me.id).reverse();
-  $("#inbox").innerHTML = inbox.map((m) => `<div class="card${m.read_at ? "" : " unread"}"><div class="meta">From ${esc(nameOf(m.sender_id))} · ${fmt(m.created_at)}</div><div>${esc(m.body).replace(/\n/g, "<br>")}</div><div><button class="small ghost" data-reply="${esc(m.sender_id)}">Reply</button></div></div>`).join("") || `<p class="muted">No notes.</p>`;
-  $("#inbox").querySelectorAll("[data-reply]").forEach((b) => (b.onclick = () => openNote(b.dataset.reply)));
-  const unread = inbox.filter((m) => !m.read_at);
-  if (unread.length) { const now = new Date().toISOString(); unread.forEach((m) => { db.update("messages", { id: m.id }, { read_at: now }); m.read_at = now; }); }
+  renderNotes();
 
   const fb = isAdmin() ? msgs("feedback").reverse() : [];
   $("#fb-admin").hidden = !isAdmin() || !fb.length;
@@ -768,6 +765,43 @@ $("#fb-form").onsubmit = async (e) => {
   } catch (x) { $("#fb-msg").textContent = "Couldn't send: " + x.message; }
 };
 
+// notes: one conversation per person. Closed, it shows the latest message from each side; click to read the thread and reply.
+function renderNotes() {
+  const threads = new Map();
+  for (const m of msgs("note", (m) => m.sender_id === me.id || m.recipient_id === me.id)) {
+    const who = m.sender_id === me.id ? m.recipient_id : m.sender_id;
+    if (!threads.has(who)) threads.set(who, []);
+    threads.get(who).push(m);
+  }
+  const list = [...threads].map(([who, ms]) => ({ who, ms, last: ms[ms.length - 1], unread: ms.filter((m) => m.recipient_id === me.id && !m.read_at) }))
+    .sort((a, b) => (b.last.created_at > a.last.created_at ? 1 : -1));
+  const body = (m) => esc(m.body).replace(/\n/g, "<br>");
+  const ctx = (m) => { const p = m.project_id && S.projects.find((x) => x.id === m.project_id); return p ? ` · re ${esc(p.name)}` : ""; };
+  const line = (m) => `<div class="nt-msg${m.sender_id === me.id ? " mine" : ""}"><div class="meta">${m.sender_id === me.id ? "You" : esc(nameOf(m.sender_id))} · ${fmt(m.created_at)}${ctx(m)}</div><div>${body(m)}</div></div>`;
+  $("#inbox").innerHTML = list.map(({ who, ms, unread }) => {
+    const open = openThread === who;
+    const latest = [ms.findLast((m) => m.sender_id === who), ms.findLast((m) => m.sender_id === me.id)].filter(Boolean).sort((a, b) => (a.created_at > b.created_at ? 1 : -1));
+    return `<div class="card thread${unread.length && !open ? " unread" : ""}">
+      <button class="nt-head" data-thread="${esc(who)}" aria-expanded="${open}"><strong>${esc(nameOf(who))}</strong>
+        <span class="meta">${ms.length} note${ms.length === 1 ? "" : "s"}${unread.length ? ` · ${unread.length} new` : ""}</span><span class="caret">${open ? "▾" : "▸"}</span></button>
+      ${(open ? ms : latest).map(line).join("")}
+      ${open ? `<form class="nt-reply" data-reply="${esc(who)}"><textarea name="body" rows="2" placeholder="Reply to ${esc(nameOf(who))}" required></textarea><button class="small">Send</button><span class="err"></span></form>` : ""}
+    </div>`;
+  }).join("") || `<p class="muted">No notes. Write one from someone's card under People.</p>`;
+  $("#inbox").querySelectorAll("[data-thread]").forEach((b) => (b.onclick = () => {
+    const who = b.dataset.thread; openThread = openThread === who ? null : who;
+    if (openThread) { const now = new Date().toISOString(); threads.get(who).filter((m) => m.recipient_id === me.id && !m.read_at).forEach((m) => { db.update("messages", { id: m.id }, { read_at: now }); m.read_at = now; }); }
+    renderNotes();
+    if (openThread) $("#inbox").querySelector(`[data-reply="${CSS.escape(who)}"] textarea`)?.focus();
+  }));
+  $("#inbox").querySelectorAll("[data-reply]").forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault();
+    const text = f.body.value.trim(); if (!text) return;
+    try { S.messages.push(await db.insert("messages", { kind: "note", recipient_id: f.dataset.reply, body: text })); renderNotes(); }
+    catch (x) { f.querySelector(".err").textContent = "Couldn't send: " + x.message; }
+  }));
+}
+
 function openNote(pid) {
   noteTo = pid; $("#note-to").textContent = "Note to " + nameOf(pid);
   $("#note-body").value = ""; $("#note-msg").textContent = ""; $("#note-dialog").showModal();
@@ -779,11 +813,13 @@ $("#note-send").onclick = async (e) => {
   if (!body) { $("#note-msg").textContent = "Write something first."; $("#note-msg").className = "err"; return; }
   try {
     const r = await db.insert("messages", { kind: "note", recipient_id: noteTo, body });
-    S.messages.push(r); $("#note-dialog").close();
+    S.messages.push(r); $("#note-dialog").close(); openThread = noteTo;
   } catch (err) { $("#note-msg").textContent = "Couldn't send: " + err.message; $("#note-msg").className = "err"; }
 };
 
 // ---------- paperwork ----------
+// staff and up; anyone else only sees documents they're asked to sign (the server filters the list too)
+const seesPaperwork = () => can("document.view") || (S.documents || []).some((d) => (d.signer_ids || []).includes(me.id));
 function renderPaperwork() {
   renderSigners();
   const docs = [...S.documents].sort((a, b) => (b.created_at > a.created_at ? 1 : -1));

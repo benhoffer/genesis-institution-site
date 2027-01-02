@@ -46,6 +46,8 @@ export async function scope(u) {
   const admin = isAdmin(u);
   return { admin, core: admin || (await inBodies(u, ["board", "staff"])), all: admin || u.caps.has("project.view_all") || (await inBodies(u, ["board"])) };
 }
+// paperwork: staff and up (document.view), plus anyone asked to sign a given document
+export const canSeeDoc = (u, d) => can(u, "document.view") || (d.signer_ids || []).includes(u.id);
 export const SUGGESTION = ["suggested", "not_adopted"]; // suggestions are projects in these states; everyone sees them
 export async function canSeeProject(u, p, sc) {
   if (!p) return false;
@@ -81,17 +83,36 @@ export async function sendSignIn(req, person, email, { invitedBy = null, days = 
   const text = invitedBy
     ? `Hi ${first},\n\n${invitedBy} has added you to the Genesis Institute members portal, where you'll find projects, tasks, announcements and paperwork.\n\nSign in here (the link works once, within ${days} days):\n${link}\n\nAfter that, sign in any time at ${origin}/admin with this email address.`
     : `Hi ${first},\n\nSign in to the Genesis members portal:\n${link}\n\nThe link works once and expires in 15 minutes. If you didn't ask for it, ignore this email.`;
-  if (process.env.RESEND_API_KEY) {
+  const sent = await sendMail(email, invitedBy ? "You've been added to the Genesis members portal" : "Your Genesis sign-in link", text);
+  return sent || process.env.VERCEL_ENV === "production" ? { sent } : { sent: false, devLink: link };
+}
+
+// Email through Resend. Off production with no key set, mail lands in `outbox` (the tests read it).
+export const outbox = [];
+export async function sendMail(to, subject, text) {
+  if (!process.env.RESEND_API_KEY) {
+    if (process.env.VERCEL_ENV === "production") console.error("RESEND_API_KEY missing: email not sent");
+    else outbox.push({ to, subject, text });
+    return false;
+  }
+  try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: process.env.MAIL_FROM || "Genesis Institute <portal@genesisinstitution.org>", to: email,
-        subject: invitedBy ? "You've been added to the Genesis members portal" : "Your Genesis sign-in link", text }),
+      body: JSON.stringify({ from: process.env.MAIL_FROM || "Genesis Institute <portal@genesisinstitution.org>", to, subject, text }),
     });
-    if (!r.ok) { console.error("resend failed", r.status, await r.text()); return { sent: false }; }
-    return { sent: true };
-  }
-  if (process.env.VERCEL_ENV !== "production") return { sent: false, devLink: link };
-  console.error("RESEND_API_KEY missing: email not sent");
-  return { sent: false };
+    if (!r.ok) { console.error("resend failed", r.status, await r.text()); return false; }
+    return true;
+  } catch (e) { console.error("resend failed", e); return false; }
 }
+
+// Tell someone in the directory that something needs them. Never throws: a failed email doesn't undo the write.
+export async function notify(personId, subject, lines) {
+  try {
+    const [p] = await q(`select name, email from people where id = $1`, [personId]);
+    if (!p?.email) return false;
+    const origin = process.env.SITE_URL || "https://genesisinstitution.org";
+    return await sendMail(p.email, subject, `Hi ${p.name.split(" ")[0]},\n\n${[].concat(lines).join("\n")}\n\nOpen the portal: ${origin}/admin`);
+  } catch (e) { console.error("notify failed", e); return false; }
+}
+export const nameOf = async (id) => (await q(`select name from people where id = $1`, [id]))[0]?.name || "Someone";

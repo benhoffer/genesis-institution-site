@@ -1,7 +1,7 @@
 // POST raw file body (≤ 4.5 MB, Vercel's request limit) with ?title=&status=&signers=id,id and header x-filename.
 // Stores the file privately in Vercel Blob and records the document. The storage address never reaches the browser.
 import { put } from "@vercel/blob";
-import { q, requireUser, can, fail, blobAuth } from "./_lib.js";
+import { q, requireUser, can, fail, blobAuth, notify } from "./_lib.js";
 
 const readBody = async (req) => { const chunks = []; for await (const c of req) chunks.push(c); return Buffer.concat(chunks); };
 
@@ -21,6 +21,7 @@ export default async function handler(req, res) {
     const status = String(req.query?.status || "reference").trim().toLowerCase().replace(/\s+/g, "_") || "reference";
     const [d] = await q(`insert into documents (title, storage_path, uploaded_by, signer_ids, status)
       values ($1, $2, $3, $4, $5) returning id, title, uploaded_by, signer_ids, status, note, created_at`, [title, blob.pathname, u.id, signers, status]);
+    if (status === "to_sign") for (const s of signers) if (s !== u.id) await notify(s, `To sign: ${title}`, [`${u.name} uploaded "${title}" and needs your signature. It's under Paperwork.`]);
     res.status(200).json(d);
   } catch (e) { console.error("upload failed", e); fail(res, 500, "Upload failed: " + e.message); }
 }

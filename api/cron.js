@@ -1,7 +1,7 @@
 // Daily (vercel.json crons): create this cycle's project for each recurring template
 // once its start date (deadline minus lead_days) arrives. Safe to run repeatedly.
 import { q } from "./_lib.js";
-import { copyTasks } from "./write.js";
+import { copyTasks, notifyTasks } from "./write.js";
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -32,6 +32,7 @@ export async function runRecurring(today = new Date()) {
        iso(start), iso(deadline), t.id, cycle]);
     if (!p) continue; // already created this cycle
     p.tasks = await copyTasks(t, p, { assignee: t.owner_id });
+    if (t.owner_id) await notifyTasks(`The recurring "${t.name}" schedule`, t.owner_id, p.tasks);
     created.push({ name: p.name, tasks: p.tasks.length });
   }
   return created;

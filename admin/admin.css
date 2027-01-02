@@ -155,3 +155,14 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 
 .subnav { display: flex; gap: 6px; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
 .subnav .chip { font-size: 14px; }
+
+/* notes: one thread per person */
+.thread { gap: 8px; }
+.nt-head { all: unset; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.nt-head:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.nt-head .caret { margin-left: auto; color: var(--ink-soft); }
+.nt-msg { border-left: 2px solid var(--rule); padding-left: 10px; }
+.nt-msg.mine { border-left-color: var(--gold); margin-left: 24px; }
+.nt-reply { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.nt-reply .err:empty { display: none; }
+.nt-reply .err { grid-column: 1 / -1; }

@@ -1,7 +1,7 @@
 // POST {table, op: "insert"|"update"|"delete", row | id+patch}: every write goes through here.
 // The rules below are the permission model; keep them in step with the capabilities table.
 // Three tables: projects (groups of tasks; templates and suggestions are projects too), tasks, messages.
-import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION } from "./_lib.js";
+import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION, notify, nameOf } from "./_lib.js";
 
 const projectOf = async (id) => (id ? (await q(`select * from projects where id = $1`, [id]))[0] : null);
 const RECUR = ["repeat_years", "anchor_year", "due_month", "due_day", "lead_days"];
@@ -104,6 +104,7 @@ export default async function handler(req, res) {
     const cols = Object.keys(data);
     const [r] = await q(`insert into ${table} (${cols.join(", ")}) values (${cols.map((_, i) => "$" + (i + 1)).join(", ")}) returning *`, Object.values(data));
     if (from) r.tasks = await copyTasks(from, r, { assignee: !r.is_template && req.body.assign_all ? r.owner_id : null, actorId: u.id });
+    await notifyInsert(u, table, r);
     return res.status(200).json(clean(table, r));
   }
   if (op === "update") {
@@ -125,14 +126,18 @@ export default async function handler(req, res) {
         else if (patch.assignment === "declined") {
           Object.assign(data, { assignment: null, assignee_id: null, declined_by: u.id });
           const p = await projectOf(old.project_id);
-          if (p?.owner_id && p.owner_id !== u.id) await q(`insert into messages (kind, sender_id, recipient_id, project_id, task_id, body) values ('note', $1, $2, $3, $4, $5)`,
-            [u.id, p.owner_id, p.id, old.id, `I can't take "${old.description}" (${p.name}).${patch.reason ? " " + String(patch.reason).slice(0, 1000) : ""}`]);
+          if (p?.owner_id && p.owner_id !== u.id) {
+            const [m] = await q(`insert into messages (kind, sender_id, recipient_id, project_id, task_id, body) values ('note', $1, $2, $3, $4, $5) returning *`,
+              [u.id, p.owner_id, p.id, old.id, `I can't take "${old.description}" (${p.name}).${patch.reason ? " " + String(patch.reason).slice(0, 1000) : ""}`]);
+            await notifyNote(m);
+          }
         } else return fail(res, 400, "Answer must be accepted or declined");
       }
     }
     const cols = Object.keys(data);
     if (!cols.length) return fail(res, 403, "You can't change those fields");
     const [r] = await q(`update ${table} set ${cols.map((c, i) => `${c} = $${i + 1}`).join(", ")} where ${key} = $${cols.length + 1} returning *`, [...Object.values(data), id]);
+    if (table === "tasks" && r.assignee_id && r.assignee_id !== old.assignee_id && r.assignee_id !== u.id) await notifyTasks(u.name, r.assignee_id, [r]);
     return res.status(200).json(clean(table, r));
   }
   if (op === "delete") {
@@ -144,6 +149,40 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
   fail(res, 400, "Unknown op");
+}
+
+// ---------- email notifications ----------
+// Sent when something lands on someone: tasks assigned to them, and notes (including the note a PI gets
+// when a task is declined). Only the first unread note from each person is emailed, so a back-and-forth
+// doesn't become an email per message.
+export async function notifyTasks(byName, personId, tasks) {
+  try { await notifyTasks1(byName, personId, tasks); } catch (e) { console.error("notify failed", e); }
+}
+async function notifyTasks1(byName, personId, tasks) {
+  if (!tasks.length) return;
+  const [p] = await q(`select name from projects where id = $1`, [tasks[0].project_id]);
+  const list = tasks.map((t) => `- ${t.description}${t.due ? ` (due ${String(t.due).slice(0, 10)})` : ""}`);
+  await notify(personId, tasks.length === 1 ? `New task: ${tasks[0].description}` : `${tasks.length} new tasks: ${p?.name || "a project"}`,
+    [`${byName} assigned you ${tasks.length === 1 ? "a task" : tasks.length + " tasks"} on ${p?.name || "a project"}:`, "", ...list, "",
+     "Accept or decline on your Home page."]);
+}
+async function notifyInsert(u, table, r) {
+  try { await notifyInsert1(u, table, r); } catch (e) { console.error("notify failed", e); }
+}
+async function notifyInsert1(u, table, r) {
+  if (table === "tasks" && r.assignee_id && r.assignee_id !== u.id) return notifyTasks(u.name, r.assignee_id, [r]);
+  if (table === "projects" && r.tasks?.length && r.tasks[0].assignee_id && r.tasks[0].assignee_id !== u.id) return notifyTasks(u.name, r.tasks[0].assignee_id, r.tasks);
+  if (table === "messages" && r.kind === "note") return notifyNote(r);
+}
+export async function notifyNote(m) {
+  try { await notifyNote1(m); } catch (e) { console.error("notify failed", e); }
+}
+async function notifyNote1(m) {
+  const [{ n }] = await q(`select count(*)::int as n from messages where kind = 'note' and sender_id = $1 and recipient_id = $2 and read_at is null and id <> $3`,
+    [m.sender_id, m.recipient_id, m.id]);
+  if (n > 0) return; // they already have an unread note from this person
+  const who = await nameOf(m.sender_id), body = m.body.length > 600 ? m.body.slice(0, 600) + "…" : m.body;
+  await notify(m.recipient_id, `Note from ${who}`, [`${who} wrote:`, "", body]);
 }
 
 // Copy one project's tasks into another, keeping order, details and dependencies. This is both

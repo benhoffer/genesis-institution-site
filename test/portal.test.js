@@ -3,7 +3,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { setQuery } from "../api/_lib.js";
+import { setQuery, outbox } from "../api/_lib.js";
 import request from "../api/auth/request.js";
 import verify from "../api/auth/verify.js";
 import logout from "../api/auth/logout.js";
@@ -110,6 +110,7 @@ const coiP = all1.projects.find((p) => p.name === "Annual conflict of interest s
 assert.equal(coiP.owner_id, "stroud_b"); assert.equal(coiP.is_template, false);
 const coi = all1.tasks.filter((t) => t.project_id === coiP.id);
 assert.ok(coi.length === 3 && coi.every((t) => t.assignee_id === "stroud_b" && t.due), "template lead gets the tasks, with due dates");
+assert.ok(outbox.some((m) => m.to === "stroud@test" && m.subject === "3 new tasks: Annual conflict of interest statements 2027" && /- /.test(m.text)), "cron emails the responsible person one summary");
 // task details carry into saved templates
 const dt = gp.body.tasks[0];
 assert.equal((await w(ben, { table: "tasks", op: "update", id: dt.id, patch: { details: "Check the NEH guidelines PDF" } })).code, 200);
@@ -160,6 +161,27 @@ const msg = (await w(ben, { table: "messages", op: "insert", row: { recipient_id
 assert.equal(msg.sender_id, "hoffer_b");
 assert.equal((await w(ben, { table: "messages", op: "update", id: msg.id, patch: { read_at: "x" } })).code, 403);
 assert.ok((await w(jett, { table: "messages", op: "update", id: msg.id, patch: { read_at: "x" } })).body.read_at);
+// email: assigning a task to someone else emails them; a note emails only if it's the first unread one from that sender
+const mail = (to, re) => outbox.filter((m) => m.to === to && re.test(m.subject));
+assert.equal(mail("jett@test", /^New task: Fix footer$/).length, 1);
+const n0 = mail("jett@test", /^Note from/).length;
+const n1 = (await w(ben, { table: "messages", op: "insert", row: { kind: "note", recipient_id: "elin_j", body: "First" } })).body;
+await w(ben, { table: "messages", op: "insert", row: { kind: "note", recipient_id: "elin_j", body: "Second" } });
+assert.equal(mail("jett@test", /^Note from Ben/).length, n0 + 1, "second unread note doesn't email again");
+await call(write, { method: "POST", cookie: jett, body: { table: "messages", op: "update", id: n1.id, patch: { read_at: "x" } } });
+const un = (await call(data, { cookie: jett })).body.tables.messages.filter((m) => m.kind === "note" && m.sender_id === "hoffer_b" && !m.read_at);
+for (const m of un) await w(jett, { table: "messages", op: "update", id: m.id, patch: { read_at: "x" } });
+await w(ben, { table: "messages", op: "insert", row: { kind: "note", recipient_id: "elin_j", body: "Third" } });
+assert.equal(mail("jett@test", /^Note from Ben/).length, n0 + 2, "once read, the next note emails");
+assert.equal(outbox.filter((m) => m.to === "ben@test" && m.subject === `New task: ${dec.description}`).length, 0, "no email for assigning yourself");
+assert.equal(outbox.filter((m) => m.to === "ben@test" && m.subject === `New task: ${sTask.description}`).length, 1, "Stroud delegating to Ben emails Ben");
+// paperwork: staff and up, plus documents you're asked to sign
+const [doc1] = (await pg.query(`insert into documents (title, storage_path, uploaded_by, signer_ids, status) values ('Bylaws', 'p/x', 'hoffer_b', '{}', 'reference') returning id`)).rows;
+await pg.query(`insert into documents (title, storage_path, uploaded_by, signer_ids, status) values ('COI form', 'p/y', 'hoffer_b', '{elin_j}', 'to_sign')`);
+assert.equal((await call(data, { cookie: ben })).body.tables.documents.length, 2);
+assert.deepEqual((await call(data, { cookie: jett })).body.tables.documents.map((x) => x.title), ["COI form"], "volunteer sees only what they must sign");
+assert.ok(!(await call(data, { cookie: jett })).body.tables.documents[0].storage_path, "file address stays on the server");
+assert.ok(!(await call(data, { cookie: jett })).body.tables.capabilities.some((c) => c.level === "volunteer" && c.action.startsWith("document.")), "volunteers can't upload");
 // documents can't be created through /api/write (only /api/upload)
 assert.equal((await w(jett, { table: "documents", op: "insert", row: { title: "t", storage_path: "x" } })).code, 403);
 // unknown tables / columns
