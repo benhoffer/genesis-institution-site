@@ -4,6 +4,7 @@
 import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION, notify, nameOf, inBodies } from "./_lib.js";
 
 const projectOf = async (id) => (id ? (await q(`select * from projects where id = $1`, [id]))[0] : null);
+const OPP_COLS = ["funder", "program", "type", "amount", "deadline", "deadline_note", "url", "eligibility", "notes", "stage"];
 const RECUR = ["repeat_years", "anchor_year", "due_month", "due_day", "lead_days"];
 const NO_RECUR = Object.fromEntries(RECUR.map((k) => [k, null]));
 
@@ -68,6 +69,19 @@ const RULES = {
       : old.kind === "announcement" ? can(u, "announcement.post") && ["title", "body", "pinned"] : false,
     remove: (u) => isAdmin(u),
   },
+  // funding (staff and up): opportunities, and matches between an opportunity and a project it could fund
+  opportunities: {
+    cols: OPP_COLS,
+    insert: (u, row) => can(u, "funding.view") && row.funder?.trim() && { created_by: u.id },
+    update: (u) => can(u, "funding.view") && OPP_COLS,
+    remove: (u) => can(u, "funding.view"),
+  },
+  matches: {
+    cols: ["opportunity_id", "project_id", "fit"],
+    insert: (u, row) => can(u, "funding.view") && row.opportunity_id && row.project_id && { created_by: u.id, application_id: null },
+    update: (u) => can(u, "funding.view") && ["fit"],
+    remove: (u) => can(u, "funding.view"),
+  },
   skill_vocabulary: {
     cols: ["skill", "description"], key: "skill",
     insert: (u) => can(u, "skill.add") && {},
@@ -111,6 +125,11 @@ export default async function handler(req, res) {
     if (from) r.tasks = await copyTasks(from, r, { assignee: !r.is_template && req.body.assign_all ? r.owner_id : null, actorId: u.id });
     await notifyInsert(u, table, r);
     return res.status(200).json(clean(table, r));
+  }
+  if (op === "update" && table === "matches" && patch?.pursue) {
+    if (!can(u, "funding.view")) return fail(res, 403, "You don't have permission to do that");
+    const out = await pursue(u, id);
+    return out.error ? fail(res, 400, out.error) : res.status(200).json(out);
   }
   if (op === "update") {
     const [old] = await q(`select * from ${table} where ${key} = $1`, [id]);
@@ -159,6 +178,31 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
   fail(res, 400, "Unknown op");
+}
+
+// ---------- funding ----------
+// Pursue a match: start a Grant application project from the template, timed so "Submit" falls on the deadline.
+const day = (d) => new Date(String(d).length > 10 ? d : d + "T00:00:00Z").getTime();
+const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+export async function pursue(u, matchId) {
+  const [m] = await q(`select * from matches where id = $1`, [matchId]);
+  if (!m) return { error: "No such match" };
+  if (m.application_id) return { error: "Already being pursued" };
+  const [o] = await q(`select * from opportunities where id = $1`, [m.opportunity_id]);
+  const [p] = await q(`select * from projects where id = $1`, [m.project_id]);
+  const [tpl] = await q(`select * from projects where is_template and lower(name) = 'grant application'`);
+  if (!o || !p || !tpl) return { error: "Needs the opportunity, the project and a \"Grant application\" workflow template" };
+  const steps = await q(`select description, due_offset_days from tasks where project_id = $1`, [tpl.id]);
+  const submit = steps.find((s) => /^submit/i.test(s.description))?.due_offset_days ?? Math.max(0, ...steps.map((s) => s.due_offset_days || 0));
+  const start = o.deadline ? iso(day(o.deadline) - submit * 864e5) : iso(Date.now());
+  const name = `Grant: ${o.funder}${o.program ? ", " + o.program : ""} (for ${p.name})`;
+  const [a] = await q(`insert into projects (name, kind, status, owner_id, description, start_date, end_date, template_id, created_by)
+    values ($1, 'operations', 'active', $2, $3, $4, $5, $6, $2) returning *`,
+    [name, u.id, `Application to ${o.funder} to fund "${p.name}".${o.url ? " " + o.url : ""}`, start, o.deadline ? iso(day(o.deadline)) : null, tpl.id]);
+  a.tasks = await copyTasks(tpl, a, { actorId: u.id });
+  const [match] = await q(`update matches set application_id = $1 where id = $2 returning *`, [a.id, m.id]);
+  const [opportunity] = await q(`update opportunities set stage = case when stage = 'watching' then 'pursuing' else stage end where id = $1 returning *`, [o.id]);
+  return { match, project: a, opportunity };
 }
 
 // ---------- email notifications ----------

@@ -98,6 +98,33 @@ create table documents (
   created_at timestamptz default now()
 );
 
+-- funding: calls and other opportunities, and which projects they could fund (staff and up: funding.view)
+create table opportunities (
+  id uuid primary key default gen_random_uuid(),
+  funder text not null,
+  program text,
+  type text not null default 'grant',       -- grant | appropriation | donor_advised | partnership | other
+  amount text,                              -- as the funder states it, e.g. "up to $5,000"
+  deadline date,
+  deadline_note text,                       -- e.g. "anticipated Feb, May and Sept 2027"
+  url text,
+  eligibility text,                         -- e.g. "SAM.gov UEI required"
+  notes text,
+  stage text not null default 'watching',   -- watching | pursuing | submitted | awarded | declined | passed
+  created_by text references people(id) on delete set null,
+  created_at timestamptz default now()
+);
+create table matches (
+  id uuid primary key default gen_random_uuid(),
+  opportunity_id uuid not null references opportunities(id) on delete cascade,
+  project_id uuid not null references projects(id) on delete cascade,
+  fit text,                                  -- why this project fits this funder
+  application_id uuid references projects(id) on delete set null,  -- the Grant application project, once pursued
+  created_by text references people(id) on delete set null,
+  created_at timestamptz default now(),
+  unique (opportunity_id, project_id)
+);
+
 -- sign-in: one-time email links and sessions
 create table login_tokens (
   token_hash text primary key,

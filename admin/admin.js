@@ -59,6 +59,18 @@ function demoDb(seed) {
       const r = { id: uid(), created_at: new Date().toISOString(), uploaded_by: me.id, ...meta };
       files[r.id] = file; (T.documents ||= []).push(r); return r;
     },
+    pursue: async function (m) {   // same as the server: a Grant application project timed so Submit falls on the deadline
+      const mt = T.matches.find((x) => x.id === m.id), o = T.opportunities.find((x) => x.id === mt.opportunity_id), p = T.projects.find((x) => x.id === mt.project_id);
+      const tpl = T.projects.find((x) => x.is_template && x.name.toLowerCase() === "grant application");
+      if (!tpl) throw new Error('Needs a "Grant application" workflow template');
+      const steps = T.tasks.filter((t) => t.project_id === tpl.id);
+      const submit = steps.find((s) => /^submit/i.test(s.description))?.due_offset_days ?? Math.max(0, ...steps.map((s) => s.due_offset_days || 0));
+      const start = o.deadline ? new Date(new Date(o.deadline).getTime() - submit * 864e5).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+      const project = await this.insert("projects", { name: `Grant: ${o.funder}${o.program ? ", " + o.program : ""} (for ${p.name})`, kind: "operations", status: "active", owner_id: me.id,
+        description: `Application to ${o.funder} to fund "${p.name}".`, start_date: start, end_date: o.deadline || null }, { template_id: tpl.id });
+      mt.application_id = project.id; if (o.stage === "watching") o.stage = "pursuing";
+      return structuredClone({ match: mt, project, opportunity: o });
+    },
     download: (doc) => { const f = files[doc.id]; f ? window.open(URL.createObjectURL(f)) : alert("Demo file not available."); },
     requestLink: async () => ({ ok: true }),
     saveProfile: async (me, prof) => {
@@ -102,6 +114,7 @@ function apiDb() {
       return j;
     },
     download: (doc) => window.open("/api/file?id=" + encodeURIComponent(doc.id)),
+    pursue: (m) => call("/api/write", { table: "matches", op: "update", id: m.id, patch: { pursue: true } }),
     requestLink: (email) => call("/api/auth/request", { email }),
     savePerson: (payload) => call("/api/person", payload),
     saveProfile: (_me, prof) => call("/api/profile", prof),
@@ -125,6 +138,7 @@ async function boot() {
   if (sess.me.caps) S.capabilities = [...S.capabilities, ...sess.me.caps.map((action) => ({ level: me.access_level, action }))];
   whoBar(me.name + (db.demo ? " (demo)" : ""));
   document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
+  $("#tab-funding").hidden = !seesFunding(); $("#tab-finances").hidden = !onBoard();
   fillLists();
   $("#tabs").hidden = false; $("#fb-open").hidden = false;
   tab(profileDone() ? (location.hash.slice(1) || "home") : "profile");
@@ -137,7 +151,7 @@ function whoBar(label) {
   $("#signout").onclick = () => db.signOut();
 }
 function tab(name) {
-  if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "profile"].includes(name) || (name === "workflows" && !staffUp()) || (name === "paperwork" && !seesPaperwork())) name = "home";
+  if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "funding", "finances", "profile"].includes(name) || (name === "funding" && !seesFunding()) || (name === "finances" && !onBoard()) || (name === "workflows" && !staffUp()) || (name === "paperwork" && !seesPaperwork())) name = "home";
   location.hash = name;
   const top = ["suggestions", "workflows", "paperwork"].includes(name) ? "projects" : name;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === top));
@@ -149,11 +163,13 @@ function tab(name) {
     n.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => tab(b.dataset.sub)));
   });
   show("#view-" + name);
-  ({ home: renderHome, projects: renderProjects, suggestions: renderSuggestions, workflows: renderTemplates, people: renderPeople, paperwork: renderPaperwork, profile: renderProfile })[name]();
+  ({ home: renderHome, projects: renderProjects, suggestions: renderSuggestions, workflows: renderTemplates, funding: renderFunding, finances: () => {}, people: renderPeople, paperwork: renderPaperwork, profile: renderProfile })[name]();
 }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 // tiered permissions: admins can do everything; other tiers get what `capabilities` lists
 const isAdmin = () => ["owner", "admin"].includes(me?.access_level);
+const seesFunding = () => can("funding.view");
+const onBoard = () => isAdmin() || myBodies().includes("board");   // finances: the board
 const staffUp = () => isAdmin() || me?.access_level === "staff";   // sees workflow templates and paperwork
 const can = (act) => act === "people.edit" ? me?.access_level === "owner" : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
 // two primitives, people and tasks. A project groups tasks; a template is a project marked is_template;
@@ -327,6 +343,7 @@ function renderProjects() {
     return `<div class="card"><div class="meta">${esc(p.kind)} · ${leadLabel(p.kind)} ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ~${hrs} h open` : ""}${noEst ? ` · ${noEst} without a time estimate` : ""}${p.cycle ? " · recurring" : ""}</div>
       <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span></h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
+      ${seesFunding() && (S.matches || []).some((m) => m.project_id === p.id) ? `<div class="muted">Possible funding: ${(S.matches || []).filter((m) => m.project_id === p.id).map((m) => esc(oppName(S.opportunities.find((o) => o.id === m.opportunity_id)))).join("; ")}</div>` : ""}
       ${can("project.edit") ? `<div class="leadrow"><label>${leadLabel(p.kind) === "PI" ? "PI" : leadLabel(p.kind) === "responsible" ? "Responsible" : "Lead"}
           <select data-lead="${p.id}"><option value="">nobody</option>${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}"${x.id === p.owner_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
           ${p.owner_id && tasks.some((t) => !t.assignee_id && !t.assignee_body && t.status !== "done") ? `<button class="small ghost" data-assignall="${p.id}">Give all unassigned tasks to ${esc(nameOf(p.owner_id))}</button>` : ""}</div>` : ""}
@@ -841,6 +858,94 @@ $("#note-send").onclick = async (e) => {
     S.messages.push(r); $("#note-dialog").close(); openThread = noteTo;
   } catch (err) { $("#note-msg").textContent = "Couldn't send: " + err.message; $("#note-msg").className = "err"; }
 };
+
+// ---------- funding ----------
+// opportunities (calls and other funding) and matches: which project an opportunity could fund
+const OPP_TYPES = ["grant", "appropriation", "donor_advised", "partnership", "other"];
+const OPP_STAGES = ["watching", "pursuing", "submitted", "awarded", "declined", "passed"];
+const OPP_VIEWS = { open: ["watching", "pursuing", "submitted"], awarded: ["awarded"], closed: ["declined", "passed"], all: OPP_STAGES };
+let oppFilter = "open";
+const oppName = (o) => o ? o.funder + (o.program ? ", " + o.program : "") : "—";
+const day10 = (d) => (d ? String(d).slice(0, 10) : "");
+function renderFunding() {
+  const opps = S.opportunities ||= [], ms = S.matches ||= [];
+  $("#opp-form").type.innerHTML = OPP_TYPES.map((t) => `<option value="${t}">${label(t)}</option>`).join("");
+  const fundable = S.projects.filter((p) => !p.is_template && p.status !== "archived" && !/^Grant: /.test(p.name));
+  $("#dl-fundable").innerHTML = fundable.map((p) => `<option value="${esc(p.name)}">`).join("");
+  $("#opp-filters").innerHTML = Object.entries(OPP_VIEWS).map(([k, st]) => `<button class="chip${k === oppFilter ? " on" : ""}" data-of="${k}">${k} (${opps.filter((o) => st.includes(o.stage)).length})</button>`).join("");
+  $("#opp-filters").querySelectorAll("[data-of]").forEach((b) => (b.onclick = () => { oppFilter = b.dataset.of; renderFunding(); }));
+  const list = opps.filter((o) => OPP_VIEWS[oppFilter].includes(o.stage))
+    .sort((a, b) => (day10(a.deadline) || "9") < (day10(b.deadline) || "9") ? -1 : (day10(a.deadline) || "9") > (day10(b.deadline) || "9") ? 1 : a.funder.localeCompare(b.funder));
+  $("#opp-list").innerHTML = list.map((o) => {
+    const mine = ms.filter((m) => m.opportunity_id === o.id);
+    const when = o.deadline ? `deadline ${fmt(day10(o.deadline) + "T12:00")}` : o.deadline_note || "no deadline set";
+    const matchRows = mine.map((m) => {
+      const p = S.projects.find((x) => x.id === m.project_id), app = m.application_id && S.projects.find((x) => x.id === m.application_id);
+      const at = app ? S.tasks.filter((t) => t.project_id === app.id) : [];
+      return `<div class="match"><div><strong>${esc(p?.name || "(project not visible)")}</strong>${m.fit ? ` <span class="muted">· ${esc(m.fit)}</span>` : ""}
+        ${app ? `<div class="muted">Application: ${esc(app.name)} · ${at.filter((t) => t.status === "done").length}/${at.length} done</div>` : m.application_id ? `<div class="muted">Application started</div>` : ""}</div>
+        <div class="tctl">${m.application_id ? "" : `<button class="small" data-pursue="${m.id}">Pursue</button>`}<button class="small ghost" data-unmatch="${m.id}" aria-label="Remove match">×</button></div></div>`;
+    }).join("");
+    return `<div class="card opp"><div class="meta">${esc(label(o.type))}${o.amount ? " · " + esc(o.amount) : ""} · ${esc(when)}</div>
+      <div class="opp-head"><h3>${esc(oppName(o))}</h3><select data-stage="${o.id}" aria-label="Stage">${OPP_STAGES.map((s) => `<option${s === o.stage ? " selected" : ""}>${s}</option>`).join("")}</select></div>
+      ${o.eligibility ? `<div class="muted">Eligibility: ${esc(o.eligibility)}</div>` : ""}${o.notes ? `<div>${esc(o.notes)}</div>` : ""}
+      ${o.url ? `<div><a href="${esc(o.url)}" target="_blank" rel="noopener">The call</a></div>` : ""}
+      <div class="matches"><h4>Projects it could fund</h4>${matchRows || `<p class="muted">None matched yet.</p>`}
+        <form class="match-form" data-opp="${o.id}"><input name="project" list="dl-fundable" placeholder="Match a project" required /><input name="fit" placeholder="Why it fits (optional)" /><button class="small">Match</button><span class="field-err" aria-live="polite"></span></form></div>
+      <details><summary>Edit</summary><form class="opp-grid" data-oppedit="${o.id}">
+        <input name="funder" value="${esc(o.funder)}" required /><input name="program" value="${esc(o.program || "")}" placeholder="Program or call" />
+        <select name="type">${OPP_TYPES.map((t) => `<option value="${t}"${t === o.type ? " selected" : ""}>${label(t)}</option>`).join("")}</select><input name="amount" value="${esc(o.amount || "")}" placeholder="Amount" />
+        <label>Deadline<input name="deadline" type="date" value="${day10(o.deadline)}" /></label><input name="deadline_note" value="${esc(o.deadline_note || "")}" placeholder="Timing" />
+        <input name="url" type="url" value="${esc(o.url || "")}" placeholder="Link" /><input name="eligibility" value="${esc(o.eligibility || "")}" placeholder="Eligibility" />
+        <textarea name="notes" rows="2" style="grid-column:1/-1">${esc(o.notes || "")}</textarea>
+        <div class="row-end" style="grid-column:1/-1"><span class="field-err" aria-live="polite"></span><button type="button" class="small ghost" data-oppdel="${o.id}">Delete</button><button class="small">Save</button></div></form></details></div>`;
+  }).join("") || `<p class="muted">Nothing here.</p>`;
+  const root = $("#opp-list");
+  root.querySelectorAll("[data-stage]").forEach((s) => (s.onchange = async () => {
+    try { await db.update("opportunities", { id: s.dataset.stage }, { stage: s.value }); S.opportunities.find((o) => o.id === s.dataset.stage).stage = s.value; renderFunding(); }
+    catch (x) { alert("Couldn't change stage: " + x.message); }
+  }));
+  root.querySelectorAll("form[data-opp]").forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault(); const err = f.querySelector(".field-err");
+    const p = fundable.find((x) => x.name.toLowerCase() === f.project.value.trim().toLowerCase());
+    if (!p) { err.textContent = "Pick a project from the list."; return; }
+    if (ms.some((m) => m.opportunity_id === f.dataset.opp && m.project_id === p.id)) { err.textContent = "Already matched."; return; }
+    try { S.matches.push(await db.insert("matches", { opportunity_id: f.dataset.opp, project_id: p.id, fit: f.fit.value.trim() || null })); renderFunding(); }
+    catch (x) { err.textContent = "Couldn't match: " + x.message; }
+  }));
+  root.querySelectorAll("[data-unmatch]").forEach((b) => (b.onclick = async () => {
+    const m = ms.find((x) => x.id === b.dataset.unmatch);
+    if (!confirm(`Remove the match with "${S.projects.find((p) => p.id === m.project_id)?.name || "this project"}"?${m.application_id ? " The application project stays." : ""}`)) return;
+    try { await db.remove("matches", m.id); S.matches = ms.filter((x) => x.id !== m.id); renderFunding(); } catch (x) { alert("Couldn't remove: " + x.message); }
+  }));
+  root.querySelectorAll("[data-pursue]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await db.pursue({ id: b.dataset.pursue });
+      const { tasks = [], ...proj } = r.project; S.projects.push(proj); S.tasks.push(...tasks);
+      Object.assign(S.matches.find((m) => m.id === r.match.id), r.match); Object.assign(S.opportunities.find((o) => o.id === r.opportunity.id), r.opportunity);
+      renderFunding();
+    } catch (x) { b.disabled = false; alert("Couldn't start the application: " + x.message); }
+  }));
+  const fields = (f) => ({ funder: f.funder.value.trim(), program: f.program.value.trim() || null, type: f.type.value, amount: f.amount.value.trim() || null,
+    deadline: f.deadline.value || null, deadline_note: f.deadline_note.value.trim() || null, url: f.url.value.trim() || null, eligibility: f.eligibility.value.trim() || null, notes: f.notes.value.trim() || null });
+  root.querySelectorAll("form[data-oppedit]").forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault(); const id = f.dataset.oppedit, patch = fields(f);
+    try { await db.update("opportunities", { id }, patch); Object.assign(S.opportunities.find((o) => o.id === id), patch); renderFunding(); }
+    catch (x) { f.querySelector(".field-err").textContent = "Couldn't save: " + x.message; }
+  }));
+  root.querySelectorAll("[data-oppdel]").forEach((b) => (b.onclick = async () => {
+    const o = opps.find((x) => x.id === b.dataset.oppdel);
+    if (!confirm(`Delete "${oppName(o)}" and its matches? Application projects already started stay.`)) return;
+    try { await db.remove("opportunities", o.id); S.opportunities = opps.filter((x) => x.id !== o.id); S.matches = ms.filter((m) => m.opportunity_id !== o.id); renderFunding(); }
+    catch (x) { alert("Couldn't delete: " + x.message); }
+  }));
+  $("#opp-form").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try { S.opportunities.push(await db.insert("opportunities", { ...fields(f), stage: "watching" })); f.reset(); $("#opp-add").open = false; oppFilter = "open"; renderFunding(); }
+    catch (x) { f.querySelector(".field-err").textContent = "Couldn't add: " + x.message; }
+  };
+}
 
 // ---------- paperwork ----------
 // staff and up; anyone else only sees documents they're asked to sign (the server filters the list too)

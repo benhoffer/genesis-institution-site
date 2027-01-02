@@ -178,6 +178,22 @@ await w(ben, { table: "messages", op: "insert", row: { kind: "note", recipient_i
 assert.equal(mail("jett@test", /^Note from Ben/).length, n0 + 2, "once read, the next note emails");
 assert.equal(outbox.filter((m) => m.to === "ben@test" && m.subject === `New task: ${dec.description}`).length, 0, "no email for assigning yourself");
 assert.equal(outbox.filter((m) => m.to === "ben@test" && m.subject === `New task: ${sTask.description}`).length, 1, "Stroud delegating to Ben emails Ben");
+// funding: staff and up see and edit opportunities and matches; pursuing a match starts a Grant application timed to the deadline
+assert.equal((await call(data, { cookie: jett })).body.tables.opportunities, undefined, "volunteers don't see funding");
+const opps = (await call(data, { cookie: ben })).body.tables.opportunities;
+assert.ok(opps.length >= 8 && opps.some((o) => o.funder === "Vermont Humanities"));
+assert.equal((await w(jett, { table: "opportunities", op: "insert", row: { funder: "X" } })).code, 403);
+const opp = (await w(ben, { table: "opportunities", op: "insert", row: { funder: "Test Fund", program: "Civic", deadline: "2027-03-01", stage: "watching" } })).body;
+const p0 = all1.projects.find((p) => p.name.startsWith("Project 0"));
+const fm = (await w(ben, { table: "matches", op: "insert", row: { opportunity_id: opp.id, project_id: p0.id, fit: "Town meeting study" } })).body;
+assert.equal(fm.fit, "Town meeting study");
+assert.equal((await w(jett, { table: "matches", op: "update", id: fm.id, patch: { pursue: true } })).code, 403);
+const pu = (await w(ben, { table: "matches", op: "update", id: fm.id, patch: { pursue: true } })).body;
+assert.equal(pu.opportunity.stage, "pursuing"); assert.equal(pu.match.application_id, pu.project.id);
+assert.equal(pu.project.name, "Grant: Test Fund, Civic (for Project 0: Who decides the town budget?)");
+const subm = pu.project.tasks.find((t) => t.description === "Submit");
+assert.equal(new Date(subm.due).toISOString().slice(0, 10), "2027-03-01", "Submit falls on the deadline");
+assert.equal((await w(ben, { table: "matches", op: "update", id: fm.id, patch: { pursue: true } })).code, 400, "only once");
 // paperwork: staff and up, plus documents you're asked to sign
 const [doc1] = (await pg.query(`insert into documents (title, storage_path, uploaded_by, signer_ids, status) values ('Bylaws', 'p/x', 'hoffer_b', '{}', 'reference') returning id`)).rows;
 await pg.query(`insert into documents (title, storage_path, uploaded_by, signer_ids, status) values ('COI form', 'p/y', 'hoffer_b', '{elin_j}', 'to_sign')`);
