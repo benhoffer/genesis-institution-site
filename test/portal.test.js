@@ -73,19 +73,20 @@ assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops:
 assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).body.status, "idea", "admin creates projects");
 // templates: a project started from one gets copies of its tasks, dependencies remapped
 const tpl = d.tables.projects.find((p) => p.is_template && p.name === "Grant application");
-assert.equal(d.tables.tasks.filter((t) => t.project_id === tpl.id).length, 6);
+assert.equal(d.tables.tasks.filter((t) => t.project_id === tpl.id).length, 8);
 const gp = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant", kind: "operations", status: "active", start_date: "2027-02-01" }, template_id: tpl.id });
-assert.equal(gp.body.tasks.length, 6); assert.equal(gp.body.template_id, tpl.id); assert.equal(gp.body.is_template, false);
-const [g0, g1, g2, g3] = gp.body.tasks;
-assert.deepEqual(g1.depends_on, [g0.id]); assert.deepEqual(g2.depends_on, [g0.id]); assert.deepEqual([...g3.depends_on].sort(), [g1.id, g2.id].sort(), "parallel steps join");
+assert.equal(gp.body.tasks.length, 8); assert.equal(gp.body.template_id, tpl.id); assert.equal(gp.body.is_template, false);
+const [g0, g1, g2, g3, g4, g5, g6] = gp.body.tasks;   // fit, LOI, narrative, budget, SAM.gov, review, submit, reporting
+assert.deepEqual(g1.depends_on, [g0.id]); assert.deepEqual(g2.depends_on, [g1.id]); assert.deepEqual(g3.depends_on, [g1.id]);
+assert.deepEqual([...g5.depends_on].sort(), [g2.id, g3.id].sort(), "parallel steps join"); assert.deepEqual([...g6.depends_on].sort(), [g5.id, g4.id].sort(), "submit waits on SAM.gov");
 assert.ok(String(new Date(gp.body.tasks.find((t) => t.description === "Submit").due).toISOString()).startsWith("2027-02-22"));
 assert.equal((await w(jett, { table: "projects", op: "insert", row: { name: "Sneaky", kind: "research" }, template_id: tpl.id })).body.tasks, undefined, "a suggestion doesn't copy a template");
 assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Bad", kind: "research" }, template_id: gp.body.id })).code, 400, "only templates can be started from");
 // save a project as a template: its tasks copied, due dates become offsets, nobody assigned
 const saved = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant workflow", kind: "operations", is_template: true }, from_project: gp.body.id });
-assert.equal(saved.body.status, "template"); assert.equal(saved.body.tasks.length, 6);
-assert.deepEqual([...saved.body.tasks[3].depends_on].sort(), [saved.body.tasks[1].id, saved.body.tasks[2].id].sort());
-assert.equal(saved.body.tasks[4].due_offset_days, 21); assert.equal(saved.body.tasks[4].due, null);
+assert.equal(saved.body.status, "template"); assert.equal(saved.body.tasks.length, 8);
+assert.deepEqual([...saved.body.tasks[5].depends_on].sort(), [saved.body.tasks[2].id, saved.body.tasks[3].id].sort());
+assert.equal(saved.body.tasks[6].due_offset_days, 21); assert.equal(saved.body.tasks[6].due, null);
 // template steps are tasks on the template; only workflow editors touch them
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: tpl.id, description: "x" } })).code, 403);
 const st = await w(stroud0, { table: "tasks", op: "insert", row: { project_id: tpl.id, position: 9, est_hours: 2, description: "Thank-you note", skill: "writing", due_offset_days: 30, assignee_id: "elin_j" } });
@@ -179,7 +180,7 @@ assert.equal(mail("jett@test", /^Note from Ben/).length, n0 + 2, "once read, the
 assert.equal(outbox.filter((m) => m.to === "ben@test" && m.subject === `New task: ${dec.description}`).length, 0, "no email for assigning yourself");
 assert.equal(outbox.filter((m) => m.to === "ben@test" && m.subject === `New task: ${sTask.description}`).length, 1, "Stroud delegating to Ben emails Ben");
 // funding: staff and up see and edit opportunities and matches; pursuing a match starts a Grant application timed to the deadline
-assert.equal((await call(data, { cookie: jett })).body.tables.opportunities, undefined, "volunteers don't see funding");
+assert.equal((await call(data, { cookie: jett })).body.tables.opportunities, undefined, "only the board sees funding");
 const opps = (await call(data, { cookie: ben })).body.tables.opportunities;
 assert.ok(opps.length >= 8 && opps.some((o) => o.funder === "Vermont Humanities"));
 assert.equal((await w(jett, { table: "opportunities", op: "insert", row: { funder: "X" } })).code, 403);
@@ -191,7 +192,12 @@ assert.equal((await w(jett, { table: "matches", op: "update", id: fm.id, patch: 
 const pu = (await w(ben, { table: "matches", op: "update", id: fm.id, patch: { pursue: true } })).body;
 assert.equal(pu.opportunity.stage, "pursuing"); assert.equal(pu.match.application_id, pu.project.id);
 assert.equal(pu.project.name, "Grant: Test Fund, Civic (for Project 0: Who decides the town budget?)");
+assert.equal(pu.project.tasks.length, 6, "no LOI or SAM.gov step unless the funder needs them");
 const subm = pu.project.tasks.find((t) => t.description === "Submit");
+assert.ok(pu.project.tasks.find((t) => t.description.startsWith("Draft the narrative")).depends_on.length === 1, "narrative falls back to waiting on the fit check");
+const opp2 = (await w(ben, { table: "opportunities", op: "insert", row: { funder: "Fed Fund", deadline: "2027-06-01", needs_loi: true, needs_sam: true } })).body;
+const fm2 = (await w(ben, { table: "matches", op: "insert", row: { opportunity_id: opp2.id, project_id: p0.id } })).body;
+assert.equal((await w(ben, { table: "matches", op: "update", id: fm2.id, patch: { pursue: true } })).body.project.tasks.length, 8);
 assert.equal(new Date(subm.due).toISOString().slice(0, 10), "2027-03-01", "Submit falls on the deadline");
 assert.equal((await w(ben, { table: "matches", op: "update", id: fm.id, patch: { pursue: true } })).code, 400, "only once");
 // paperwork: staff and up, plus documents you're asked to sign

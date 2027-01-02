@@ -108,7 +108,9 @@ create table opportunities (
   deadline date,
   deadline_note text,                       -- e.g. "anticipated Feb, May and Sept 2027"
   url text,
-  eligibility text,                         -- e.g. "SAM.gov UEI required"
+  eligibility text,                         -- e.g. "needs a UVM faculty partner"
+  needs_loi boolean not null default false, -- letter of intent before the full proposal
+  needs_sam boolean not null default false, -- federal money or a federal pass-through: SAM.gov registration (UEI)
   notes text,
   stage text not null default 'watching',   -- watching | pursuing | submitted | awarded | declined | passed
   created_by text references people(id) on delete set null,

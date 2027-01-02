@@ -68,6 +68,12 @@ function demoDb(seed) {
       const start = o.deadline ? new Date(new Date(o.deadline).getTime() - submit * 864e5).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
       const project = await this.insert("projects", { name: `Grant: ${o.funder}${o.program ? ", " + o.program : ""} (for ${p.name})`, kind: "operations", status: "active", owner_id: me.id,
         description: `Application to ${o.funder} to fund "${p.name}".`, start_date: start, end_date: o.deadline || null }, { template_id: tpl.id });
+      const drop = project.tasks.filter((t) => (!o.needs_loi && /^letter of intent/i.test(t.description)) || (!o.needs_sam && /^sam\.gov/i.test(t.description)));
+      for (const d of drop) {
+        for (const t of [...project.tasks, ...T.tasks]) if ((t.depends_on || []).includes(d.id)) t.depends_on = [...new Set([...t.depends_on.filter((x) => x !== d.id), ...(d.depends_on || [])])];
+        T.tasks = T.tasks.filter((t) => t.id !== d.id);
+      }
+      project.tasks = project.tasks.filter((t) => !drop.includes(t));
       mt.application_id = project.id; if (o.stage === "watching") o.stage = "pursuing";
       return structuredClone({ match: mt, project, opportunity: o });
     },
@@ -168,7 +174,7 @@ function tab(name) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 // tiered permissions: admins can do everything; other tiers get what `capabilities` lists
 const isAdmin = () => ["owner", "admin"].includes(me?.access_level);
-const seesFunding = () => can("funding.view");
+const seesFunding = () => onBoard();   // funding: the board, like finances
 const onBoard = () => isAdmin() || myBodies().includes("board");   // finances: the board
 const staffUp = () => isAdmin() || me?.access_level === "staff";   // sees workflow templates and paperwork
 const can = (act) => act === "people.edit" ? me?.access_level === "owner" : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
@@ -886,7 +892,7 @@ function renderFunding() {
         ${app ? `<div class="muted">Application: ${esc(app.name)} · ${at.filter((t) => t.status === "done").length}/${at.length} done</div>` : m.application_id ? `<div class="muted">Application started</div>` : ""}</div>
         <div class="tctl">${m.application_id ? "" : `<button class="small" data-pursue="${m.id}">Pursue</button>`}<button class="small ghost" data-unmatch="${m.id}" aria-label="Remove match">×</button></div></div>`;
     }).join("");
-    return `<div class="card opp"><div class="meta">${esc(label(o.type))}${o.amount ? " · " + esc(o.amount) : ""} · ${esc(when)}</div>
+    return `<div class="card opp"><div class="meta">${esc(label(o.type))}${o.amount ? " · " + esc(o.amount) : ""} · ${esc(when)}${o.needs_loi ? " · letter of intent first" : ""}${o.needs_sam ? " · SAM.gov required" : ""}</div>
       <div class="opp-head"><h3>${esc(oppName(o))}</h3><select data-stage="${o.id}" aria-label="Stage">${OPP_STAGES.map((s) => `<option${s === o.stage ? " selected" : ""}>${s}</option>`).join("")}</select></div>
       ${o.eligibility ? `<div class="muted">Eligibility: ${esc(o.eligibility)}</div>` : ""}${o.notes ? `<div>${esc(o.notes)}</div>` : ""}
       ${o.url ? `<div><a href="${esc(o.url)}" target="_blank" rel="noopener">The call</a></div>` : ""}
@@ -897,6 +903,7 @@ function renderFunding() {
         <select name="type">${OPP_TYPES.map((t) => `<option value="${t}"${t === o.type ? " selected" : ""}>${label(t)}</option>`).join("")}</select><input name="amount" value="${esc(o.amount || "")}" placeholder="Amount" />
         <label>Deadline<input name="deadline" type="date" value="${day10(o.deadline)}" /></label><input name="deadline_note" value="${esc(o.deadline_note || "")}" placeholder="Timing" />
         <input name="url" type="url" value="${esc(o.url || "")}" placeholder="Link" /><input name="eligibility" value="${esc(o.eligibility || "")}" placeholder="Eligibility" />
+        <label class="inline"><input type="checkbox" name="needs_loi"${o.needs_loi ? " checked" : ""} /> Letter of intent first</label><label class="inline"><input type="checkbox" name="needs_sam"${o.needs_sam ? " checked" : ""} /> Needs SAM.gov (federal money)</label>
         <textarea name="notes" rows="2" style="grid-column:1/-1">${esc(o.notes || "")}</textarea>
         <div class="row-end" style="grid-column:1/-1"><span class="field-err" aria-live="polite"></span><button type="button" class="small ghost" data-oppdel="${o.id}">Delete</button><button class="small">Save</button></div></form></details></div>`;
   }).join("") || `<p class="muted">Nothing here.</p>`;
@@ -928,7 +935,7 @@ function renderFunding() {
     } catch (x) { b.disabled = false; alert("Couldn't start the application: " + x.message); }
   }));
   const fields = (f) => ({ funder: f.funder.value.trim(), program: f.program.value.trim() || null, type: f.type.value, amount: f.amount.value.trim() || null,
-    deadline: f.deadline.value || null, deadline_note: f.deadline_note.value.trim() || null, url: f.url.value.trim() || null, eligibility: f.eligibility.value.trim() || null, notes: f.notes.value.trim() || null });
+    deadline: f.deadline.value || null, deadline_note: f.deadline_note.value.trim() || null, url: f.url.value.trim() || null, eligibility: f.eligibility.value.trim() || null, needs_loi: f.needs_loi.checked, needs_sam: f.needs_sam.checked, notes: f.notes.value.trim() || null });
   root.querySelectorAll("form[data-oppedit]").forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault(); const id = f.dataset.oppedit, patch = fields(f);
     try { await db.update("opportunities", { id }, patch); Object.assign(S.opportunities.find((o) => o.id === id), patch); renderFunding(); }

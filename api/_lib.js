@@ -48,6 +48,8 @@ export async function scope(u) {
 }
 // paperwork: staff and up (document.view), plus anyone asked to sign a given document
 export const canSeeDoc = (u, d) => can(u, "document.view") || (d.signer_ids || []).includes(u.id);
+// funding and finances: the board (active members) and admins
+export const onBoard = async (u) => isAdmin(u) || (await inBodies(u, ["board"]));
 export const SUGGESTION = ["suggested", "not_adopted"]; // suggestions are projects in these states; everyone sees them
 export async function canSeeProject(u, p, sc) {
   if (!p) return false;

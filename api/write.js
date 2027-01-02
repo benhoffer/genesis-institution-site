@@ -1,10 +1,10 @@
 // POST {table, op: "insert"|"update"|"delete", row | id+patch}: every write goes through here.
 // The rules below are the permission model; keep them in step with the capabilities table.
 // Three tables: projects (groups of tasks; templates and suggestions are projects too), tasks, messages.
-import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION, notify, nameOf, inBodies } from "./_lib.js";
+import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION, notify, nameOf, inBodies, onBoard } from "./_lib.js";
 
 const projectOf = async (id) => (id ? (await q(`select * from projects where id = $1`, [id]))[0] : null);
-const OPP_COLS = ["funder", "program", "type", "amount", "deadline", "deadline_note", "url", "eligibility", "notes", "stage"];
+const OPP_COLS = ["funder", "program", "type", "amount", "deadline", "deadline_note", "url", "eligibility", "needs_loi", "needs_sam", "notes", "stage"];
 const RECUR = ["repeat_years", "anchor_year", "due_month", "due_day", "lead_days"];
 const NO_RECUR = Object.fromEntries(RECUR.map((k) => [k, null]));
 
@@ -69,18 +69,18 @@ const RULES = {
       : old.kind === "announcement" ? can(u, "announcement.post") && ["title", "body", "pinned"] : false,
     remove: (u) => isAdmin(u),
   },
-  // funding (staff and up): opportunities, and matches between an opportunity and a project it could fund
+  // funding (the board): opportunities, and matches between an opportunity and a project it could fund
   opportunities: {
     cols: OPP_COLS,
-    insert: (u, row) => can(u, "funding.view") && row.funder?.trim() && { created_by: u.id },
-    update: (u) => can(u, "funding.view") && OPP_COLS,
-    remove: (u) => can(u, "funding.view"),
+    insert: async (u, row) => (await onBoard(u)) && row.funder?.trim() && { created_by: u.id },
+    update: async (u) => (await onBoard(u)) && OPP_COLS,
+    remove: (u) => onBoard(u),
   },
   matches: {
     cols: ["opportunity_id", "project_id", "fit"],
-    insert: (u, row) => can(u, "funding.view") && row.opportunity_id && row.project_id && { created_by: u.id, application_id: null },
-    update: (u) => can(u, "funding.view") && ["fit"],
-    remove: (u) => can(u, "funding.view"),
+    insert: async (u, row) => (await onBoard(u)) && row.opportunity_id && row.project_id && { created_by: u.id, application_id: null },
+    update: async (u) => (await onBoard(u)) && ["fit"],
+    remove: (u) => onBoard(u),
   },
   skill_vocabulary: {
     cols: ["skill", "description"], key: "skill",
@@ -127,7 +127,7 @@ export default async function handler(req, res) {
     return res.status(200).json(clean(table, r));
   }
   if (op === "update" && table === "matches" && patch?.pursue) {
-    if (!can(u, "funding.view")) return fail(res, 403, "You don't have permission to do that");
+    if (!(await onBoard(u))) return fail(res, 403, "You don't have permission to do that");
     const out = await pursue(u, id);
     return out.error ? fail(res, 400, out.error) : res.status(200).json(out);
   }
@@ -200,6 +200,22 @@ export async function pursue(u, matchId) {
     values ($1, 'operations', 'active', $2, $3, $4, $5, $6, $2) returning *`,
     [name, u.id, `Application to ${o.funder} to fund "${p.name}".${o.url ? " " + o.url : ""}`, start, o.deadline ? iso(day(o.deadline)) : null, tpl.id]);
   a.tasks = await copyTasks(tpl, a, { actorId: u.id });
+  // optional steps: the letter of intent and the SAM.gov check stay only if this funder needs them. Dropping one
+  // hands its prerequisites on to the steps that waited for it.
+  const drop = a.tasks.filter((t) => (!o.needs_loi && /^letter of intent/i.test(t.description)) || (!o.needs_sam && /^sam\.gov/i.test(t.description)));
+  for (const d of drop) {
+    for (const t of a.tasks) if ((t.depends_on || []).includes(d.id)) {
+      t.depends_on = [...new Set([...t.depends_on.filter((x) => x !== d.id), ...(d.depends_on || [])])];
+      await q(`update tasks set depends_on = $1 where id = $2`, [t.depends_on, t.id]);
+    }
+    await q(`delete from tasks where id = $1`, [d.id]);
+  }
+  a.tasks = a.tasks.filter((t) => !drop.includes(t));
+  // SAM.gov: if Genesis's registration is already done, so is this step
+  const sam = a.tasks.find((t) => /^sam\.gov/i.test(t.description));
+  if (sam && (await q(`select 1 from tasks t join projects p on p.id = t.project_id where not p.is_template and t.status = 'done' and t.description ilike 'SAM.gov registration%'`)).length) {
+    await q(`update tasks set status = 'done' where id = $1`, [sam.id]); sam.status = "done";
+  }
   const [match] = await q(`update matches set application_id = $1 where id = $2 returning *`, [a.id, m.id]);
   const [opportunity] = await q(`update opportunities set stage = case when stage = 'watching' then 'pursuing' else stage end where id = $1 returning *`, [o.id]);
   return { match, project: a, opportunity };
