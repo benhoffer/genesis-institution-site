@@ -38,7 +38,7 @@ async function signIn(email) {
   const v = await call(verify, { query: { t } });
   assert.equal(v.headers.location, "/admin");
   const again = await call(verify, { query: { t } });
-  assert.equal(again.headers.location, "/admin?login=expired", "link works once");
+  assert.equal(again.headers.location, "/admin", "link can be reused until it expires");
   return v.headers["set-cookie"].split(";")[0];
 }
 

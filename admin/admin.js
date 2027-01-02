@@ -99,7 +99,7 @@ async function boot() {
   catch (e) { show("#login"); $("#login-form").hidden = true; $("#login-msg").textContent = "The portal couldn't reach its database: " + e.message; return; }
   if (!sess) {
     show("#login");
-    if (new URLSearchParams(location.search).get("login") === "expired") $("#login-msg").textContent = "That link has expired or was already used. Request a new one.";
+    if (new URLSearchParams(location.search).get("login") === "expired") $("#login-msg").textContent = "That link has expired. Enter your email below and we'll send a new one.";
     return;
   }
   S = sess.tables; me = sess.me;
@@ -394,10 +394,15 @@ $("#proj-form").onsubmit = async (e) => {
 
 // ---------- people ----------
 function renderPeople() {
-  const views = [...S.bodies.map((b) => ({ id: b.id, name: b.name, basis: b.basis })), { id: "skill", name: "By skill", basis: "Filter by a skill tag" }];
+  const ORDER = ["board", "advisory", "staff", "volunteers"];
+  const rank = (id) => (ORDER.indexOf(id) + 1 || 99);
+  const unassigned = S.people.filter((p) => !S.memberships.some((m) => m.person_id === p.id));
+  const views = [...[...S.bodies].sort((a, b) => rank(a.id) - rank(b.id)).map((b) => ({ id: b.id, name: b.name, basis: b.basis })),
+    ...(unassigned.length ? [{ id: "none", name: "Not in a group", basis: "" }] : []), { id: "skill", name: "By skill", basis: "Filter by a skill tag" }];
+  if (bodyView === "none" && !unassigned.length) bodyView = views[0].id;
   $("#bodies").innerHTML = views.map((v) => {
     const ms = S.memberships.filter((m) => m.body_id === v.id), act = ms.filter((m) => m.status === "active").length, pend = ms.length - act;
-    const count = v.id === "skill" ? v.basis : `${act} active${pend ? `, ${pend} pending` : ""}`;
+    const count = v.id === "skill" ? v.basis : v.id === "none" ? `${unassigned.length} people` : `${act} active${pend ? `, ${pend} pending` : ""}`;
     return `<button class="body-card${v.id === bodyView ? " on" : ""}" data-b="${v.id}"><div class="n">${esc(v.name)}</div><div class="c">${esc(count)}</div></button>`;
   }).join("");
   $("#bodies").querySelectorAll("button").forEach((b) => (b.onclick = () => { bodyView = b.dataset.b; if (bodyView !== "skill") skillFilter = null; renderPeople(); }));
@@ -409,6 +414,9 @@ function renderPeople() {
     rows = S.people.filter((p) => !skillFilter || S.skills.some((s) => s.person_id === p.id && s.skill === skillFilter))
       .map((p) => ({ p, role: S.memberships.filter((m) => m.person_id === p.id).map((m) => m.role).join("; ") }));
     $("#people-sum").textContent = skillFilter ? `${skillFilter}: ${rows.length} people` : "Everyone. Click a skill tag to filter.";
+  } else if (bodyView === "none") {
+    rows = unassigned.map((p) => ({ p, role: p.access_level }));
+    $("#people-sum").textContent = "Not on the board, advisory board, staff or volunteers. Edit a person to add them to a group.";
   } else {
     rows = S.memberships.filter((m) => m.body_id === bodyView).map((m) => ({ p: person(m.person_id), role: m.role, status: m.status })).filter((r) => r.p);
     const known = rows.filter((r) => r.p.hours_per_week != null);
