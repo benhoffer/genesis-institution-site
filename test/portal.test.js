@@ -60,6 +60,11 @@ const prop = await w(jett, { table: "projects", op: "insert", row: { name: "Jett
 assert.equal(prop.code, 200);
 assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).code, 403);
 assert.equal((await w(ben, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).body.status, "idea");
+// only board and staff make projects; others don't see workflow templates either
+await pg.exec(`update memberships set status = 'pending' where person_id = 'elin_j'`);
+assert.equal((await w(jett, { table: "projects", op: "insert", row: { name: "Outsider idea", status: "proposed" } })).code, 403, "volunteer outside board/staff");
+assert.equal((await call(data, { cookie: jett })).body.tables.workflow_templates.length, 0);
+await pg.exec(`update memberships set status = 'active' where person_id = 'elin_j'`);
 assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops: bank signers", kind: "operations", status: "active" } })).code, 200, "owner creates projects");
 assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).code, 200, "admin creates projects");
 // workflow templates: project created from a template gets its steps as tasks; only admins edit templates

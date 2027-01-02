@@ -1,7 +1,7 @@
 // GET: everything the signed-in person may read, in one response.
 import { q, requireUser, isAdmin } from "./_lib.js";
 
-const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "announcements", "workflow_templates", "workflow_steps", "suggestions", "suggestion_comments"];
+const SHARED = ["access_levels", "capabilities", "bodies", "memberships", "skill_vocabulary", "skills", "announcements", "suggestions", "suggestion_comments"];
 
 export default async function handler(req, res) {
   const u = await requireUser(req, res); if (!u) return;
@@ -21,6 +21,10 @@ export default async function handler(req, res) {
     tables.tasks = await q(`select t.* from tasks t join projects p on p.id = t.project_id where p.owner_id = $1
       or exists (select 1 from tasks t2 where t2.project_id = p.id and t2.assignee_id = $1)`, [u.id]);
   }
+  // workflow templates: board, staff and admins only
+  const [core] = await q(`select 1 from memberships where person_id = $1 and body_id in ('board', 'staff') and status = 'active'`, [u.id]);
+  tables.workflow_templates = admin || core ? await q(`select * from workflow_templates`) : [];
+  tables.workflow_steps = admin || core ? await q(`select * from workflow_steps`) : [];
   tables.feedback = admin ? await q(`select * from feedback order by created_at desc`) : [];
   tables.messages = await q(`select * from messages where sender_id = $1 or recipient_id = $1 order by created_at`, [u.id]);
   // file addresses never leave the server; downloads go through /api/file

@@ -3,6 +3,9 @@
 import { q, requireUser, can, isAdmin, fail } from "./_lib.js";
 
 // per table: columns a client may set, who may insert, and what an update may touch
+// active member of the board or staff
+const inCore = async (u) => (await q(`select 1 from memberships where person_id = $1 and body_id in ('board', 'staff') and status = 'active'`, [u.id])).length > 0;
+
 const RULES = {
   announcements: {
     cols: ["title", "body", "pinned"],
@@ -11,7 +14,8 @@ const RULES = {
   },
   projects: {
     cols: ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
-    insert: (u, row) => can(u, "project.create") ? {} : can(u, "project.propose") && row.status === "proposed" && { owner_id: u.id },
+    // new projects: admins create; other active board and staff members propose (an admin approves)
+    insert: async (u, row) => can(u, "project.create") ? {} : can(u, "project.propose") && row.status === "proposed" && (await inCore(u)) && { owner_id: u.id },
     update: (u) => can(u, "project.edit") && ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
   },
   tasks: {
@@ -87,7 +91,7 @@ export default async function handler(req, res) {
 
   if (op === "insert") {
     const data = pick(row, rule.cols);
-    const forced = rule.insert(u, data);
+    const forced = await rule.insert(u, data);
     if (!forced) return fail(res, 403, "You don't have permission to do that");
     Object.assign(data, forced);
     if (table === "tasks") data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;

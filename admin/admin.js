@@ -142,7 +142,10 @@ function tab(name) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 // tiered permissions: admins can do everything; other tiers get what `capabilities` lists
 const isAdmin = () => ["owner", "admin"].includes(me?.access_level);
-const can = (act) => act === "people.edit" ? me?.access_level === "owner" : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
+const inCore = () => S.memberships.some((m) => m.person_id === me?.id && ["board", "staff"].includes(m.body_id) && m.status === "active");
+const can = (act) => act === "people.edit" ? me?.access_level === "owner"
+  : act === "project.propose" && !isAdmin() && !inCore() ? false
+  : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
 const slug = (v) => v.trim().toLowerCase().replace(/\s+/g, "_");
 const cls = (v) => String(v || "").replace(/\W+/g, "_");
 const label = (v) => String(v || "").replace(/_/g, " ");
