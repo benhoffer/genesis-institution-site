@@ -107,7 +107,7 @@ export async function expandTemplate(project, templateId, defaultAssignee = null
   const start = project.start_date ? new Date(project.start_date) : new Date();
   const ids = [], tasks = [];
   for (const [i, s] of steps.entries()) {
-    const after = s.after_positions == null ? (i > 0 ? [i - 1] : []) : s.after_positions.map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
+    const after = (s.after_positions || []).map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
     const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
     const [t] = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status, position, depends_on, details)
       values ($1,$2,$3,$4,$5,'open',$6,$7,$8) returning *`, [project.id, s.description, s.skill, s.hours_per_week, due, i, after.map((j) => ids[j]), s.details]);

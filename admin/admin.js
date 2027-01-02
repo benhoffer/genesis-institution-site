@@ -26,7 +26,7 @@ function demoDb(seed) {
         const start = new Date();
         const steps = T.workflow_steps.filter((s) => s.template_id === extra.template_id).sort((a, b) => a.position - b.position), ids = [];
         r.tasks = steps.map((s, i) => {
-          const after = s.after_positions == null ? (i > 0 ? [i - 1] : []) : s.after_positions.map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
+          const after = (s.after_positions || []).map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
           const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
           const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open", position: i, depends_on: after.map((j) => ids[j]), details: s.details || null, assignee_id: extra.assign_all ? r.owner_id : null };
           ids.push(task.id); T.tasks.push(task); return task;
@@ -321,11 +321,11 @@ function renderTemplates() {
       </form>
       <div>${steps.map((s, i) => `<div class="step"><span class="n">${i + 1}</span><span>${esc(s.description)}</span>
         <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`,
-          s.after_positions == null ? (i ? `after ${i}` : "") : s.after_positions.length ? `after ${s.after_positions.map((p) => steps.findIndex((x) => x.position === p) + 1).join(", ")}` : "no prerequisite"].filter(Boolean).join(" · ")}</span>
+          s.after_positions?.length ? `after ${s.after_positions.map((p) => steps.findIndex((x) => x.position === p) + 1).join(", ")}` : ""].filter(Boolean).join(" · ")}</span>
         <button data-rmstep="${s.id}" aria-label="Delete step">×</button></div>`).join("") || `<p class="muted">No steps yet.</p>`}</div>
       <form class="step-form" data-tpl="${t.id}"><input name="description" placeholder="New step" required />
         <input name="skill" list="dl-skills" placeholder="Skill" /><input name="offset" type="number" min="0" placeholder="Day" title="Days after the project starts" />
-        <input name="after" placeholder="After step #" title="Steps that must finish first, e.g. 2,3. Blank: the previous step. 0: none." />
+        <input name="after" placeholder="After step #" title="Steps that must finish first, e.g. 2,3. Blank: no prerequisite." />
         <button class="small">Add step</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form></div>`;
   }).join("");
   $("#tpl-list").querySelectorAll("[data-rec]").forEach((b) => (b.onclick = () => { const f = $(`[data-recform="${b.dataset.rec}"]`); f.hidden = !f.hidden; }));
@@ -351,9 +351,8 @@ function renderTemplates() {
     if (skill && !S.skill_vocabulary.some((v) => v.skill === skill)) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
     const tsteps = (S.workflow_steps || []).filter((s) => s.template_id === f.dataset.tpl).sort((a, b) => a.position - b.position);
     const pos = Math.max(-1, ...tsteps.map((s) => s.position)) + 1, raw = f.after.value.trim();
-    let after_positions = null;
-    if (/^(0|none|-)$/i.test(raw)) after_positions = [];
-    else if (raw) {
+    let after_positions = [];
+    if (raw && !/^(0|none|-)$/i.test(raw)) {
       const nums = raw.split(/[\s,]+/).map(Number);
       if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > tsteps.length)) { err.textContent = `"After" must be step numbers between 1 and ${tsteps.length}.`; return; }
       after_positions = nums.map((n) => tsteps[n - 1].position);
@@ -379,7 +378,7 @@ function taskForm(pid) {
     <input name="skill" list="dl-skills" placeholder="Skill: pick or type" />
     <input name="hours" type="number" min="0" step="0.5" placeholder="h/wk" /><input name="weeks" type="number" min="0" placeholder="wks" />
     <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: pick or type" /><datalist id="dl-asg-${pid}"></datalist>
-    <input name="after" placeholder="After #" title="Task numbers that must be done first, e.g. 2,3. Blank: the previous task. 0: none." />
+    <input name="after" placeholder="After #" title="Task numbers that must be done first, e.g. 2,3. Blank: no prerequisite." />
     <button class="small">Add</button>
     <textarea name="details" rows="2" placeholder="Details (optional): what this involves, links, notes" style="grid-column:1/-1"></textarea><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
 }
@@ -411,8 +410,7 @@ async function addTask(e) {
     }
     const existing = projTasks(f.dataset.proj), raw = f.after.value.trim();
     let depends_on;
-    if (!raw) depends_on = existing.length ? [existing.at(-1).id] : [];
-    else if (/^(0|none|-)$/i.test(raw)) depends_on = [];
+    if (!raw || /^(0|none|-)$/i.test(raw)) depends_on = [];
     else {
       const nums = raw.split(/[\s,]+/).map(Number);
       if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > existing.length)) { err.textContent = `"After" must be task numbers between 1 and ${existing.length}, e.g. 2,3.`; return; }

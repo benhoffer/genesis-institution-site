@@ -130,6 +130,6 @@ create table workflow_steps (
   skill text references skill_vocabulary(skill),
   hours_per_week numeric,
   due_offset_days int,  -- days after the project's start
-  after_positions int[], -- steps that must finish first; null = the previous step, '{}' = none
+  after_positions int[], -- steps that must finish first; empty = none
   details text
 );
