@@ -24,7 +24,7 @@ const RULES = {
     remove: (u, old) => old.is_template ? can(u, "workflow.edit") : SUGGESTION.includes(old.status) && isAdmin(u),
   },
   tasks: {
-    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "assignee_body", "status", "due", "due_offset_days", "position", "depends_on", "details"],
+    cols: ["project_id", "description", "skill", "est_hours", "assignee_id", "assignee_body", "status", "due", "due_offset_days", "position", "depends_on", "details"],
     insert: async (u, row) => {
       const p = await projectOf(row.project_id);
       if (!p) return false;
@@ -33,10 +33,10 @@ const RULES = {
     // status: only the project's PI/responsible, the task's assignee, or (for a group task) the group's members; other fields: task.edit_any
     update: async (u, old) => {
       const p = await projectOf(old.project_id);
-      if (p?.is_template) return can(u, "workflow.edit") && ["description", "skill", "hours_per_week", "due_offset_days", "position", "depends_on", "details", "assignee_body"];
+      if (p?.is_template) return can(u, "workflow.edit") && ["description", "skill", "est_hours", "due_offset_days", "position", "depends_on", "details", "assignee_body"];
       const pi = p && p.owner_id === u.id, assignee = old.assignee_id === u.id;
       const group = !!old.assignee_body && (await inBodies(u, [old.assignee_body]));
-      const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "assignee_body", "due", "position", "depends_on", "details"] : pi || assignee || group ? ["details"] : [];
+      const cols = can(u, "task.edit_any") ? ["description", "skill", "est_hours", "assignee_id", "assignee_body", "due", "position", "depends_on", "details"] : pi || assignee || group ? ["details"] : [];
       if (pi || group || (assignee && old.assignment !== "pending")) cols.push("status");
       if (assignee) cols.push("assignment");
       return cols.length > 0 && cols;
@@ -95,6 +95,7 @@ export default async function handler(req, res) {
     const data = pick(row, rule.cols);
     const forced = await rule.insert(u, data);
     if (!forced) return fail(res, 403, "You don't have permission to do that");
+    if (table === "tasks" && !(Number(data.est_hours) > 0)) return fail(res, 400, "Give the task an approximate time in hours");
     Object.assign(data, forced);
     if (table === "tasks") {
       if (data.assignee_body) data.assignee_id = null;   // a task goes to a person or a group, not both
@@ -118,6 +119,7 @@ export default async function handler(req, res) {
     if (!allowed) return fail(res, 403, "You don't have permission to do that");
     const data = pick(patch, allowed);
     if ("read_at" in data) data.read_at = new Date().toISOString();
+    if (table === "tasks" && "est_hours" in data && data.est_hours != null && !(Number(data.est_hours) > 0)) return fail(res, 400, "Hours must be more than zero");
     if (table === "tasks") {
       // a person or a group, not both; a group task has no accept step
       if (data.assignee_body) data.assignee_id = null;
@@ -207,8 +209,8 @@ export async function copyTasks(from, to, { assignee = null, actorId = null } = 
     const due = !to.is_template && t.due_offset_days != null ? new Date(start + t.due_offset_days * 864e5).toISOString().slice(0, 10) : null;
     const who = to.is_template ? null : assignee, asg = who ? (who === actorId ? "accepted" : "pending") : null;
     const grp = t.assignee_body || null;   // group steps (e.g. board review) stay with the group
-    const [n] = await q(`insert into tasks (project_id, description, skill, hours_per_week, status, position, details, due, due_offset_days, assignee_id, assignment, assignee_body)
-      values ($1,$2,$3,$4,'open',$5,$6,$7,$8,$9,$10,$11) returning *`, [to.id, t.description, t.skill, t.hours_per_week, i, t.details, due, offset, grp ? null : who, grp ? null : asg, grp]);
+    const [n] = await q(`insert into tasks (project_id, description, skill, est_hours, status, position, details, due, due_offset_days, assignee_id, assignment, assignee_body)
+      values ($1,$2,$3,$4,'open',$5,$6,$7,$8,$9,$10,$11) returning *`, [to.id, t.description, t.skill, t.est_hours, i, t.details, due, offset, grp ? null : who, grp ? null : asg, grp]);
     ids.set(t.id, n.id); out.push([t, n]);
   }
   for (const [t, n] of out) {

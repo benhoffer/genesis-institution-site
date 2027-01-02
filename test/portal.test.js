@@ -88,14 +88,14 @@ assert.deepEqual([...saved.body.tasks[3].depends_on].sort(), [saved.body.tasks[1
 assert.equal(saved.body.tasks[4].due_offset_days, 21); assert.equal(saved.body.tasks[4].due, null);
 // template steps are tasks on the template; only workflow editors touch them
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: tpl.id, description: "x" } })).code, 403);
-const st = await w(stroud0, { table: "tasks", op: "insert", row: { project_id: tpl.id, position: 9, description: "Thank-you note", skill: "writing", due_offset_days: 30, assignee_id: "elin_j" } });
+const st = await w(stroud0, { table: "tasks", op: "insert", row: { project_id: tpl.id, position: 9, est_hours: 2, description: "Thank-you note", skill: "writing", due_offset_days: 30, assignee_id: "elin_j" } });
 assert.equal(st.code, 200); assert.equal(st.body.assignee_id, null, "template steps aren't assigned");
 assert.equal((await w(stroud0, { table: "tasks", op: "update", id: st.body.id, patch: { depends_on: [g0.id], due_offset_days: 31 } })).body.due_offset_days, 31);
 assert.equal((await w(jett, { table: "tasks", op: "delete", id: st.body.id })).code, 403);
 assert.equal((await w(stroud0, { table: "tasks", op: "delete", id: st.body.id })).code, 200);
 // deleting a task drops it from others' prerequisites
-const tmp = (await w(ben, { table: "tasks", op: "insert", row: { project_id: gp.body.id, description: "tmp" } })).body;
-const dep = (await w(ben, { table: "tasks", op: "insert", row: { project_id: gp.body.id, description: "after tmp", depends_on: [tmp.id] } })).body;
+const tmp = (await w(ben, { table: "tasks", op: "insert", row: { project_id: gp.body.id, est_hours: 2, description: "tmp" } })).body;
+const dep = (await w(ben, { table: "tasks", op: "insert", row: { project_id: gp.body.id, est_hours: 2, description: "after tmp", depends_on: [tmp.id] } })).body;
 await w(ben, { table: "tasks", op: "delete", id: tmp.id });
 assert.deepEqual((await call(data, { cookie: ben })).body.tables.tasks.find((t) => t.id === dep.id).depends_on, []);
 // recurring templates: cron creates each cycle's project once, at the start of its lead window
@@ -155,7 +155,8 @@ assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "com
 assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "comment", task_id: acc.id, body: "On it" } })).body.project_id, piP.body.id, "task comments are filed under the project");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
-const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;
+assert.equal((await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "No estimate" } })).code, 400, "every task needs an approximate time");
+const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, est_hours: 2, description: "Fix footer", assignee_id: "elin_j" } })).body;
 const upd = await w(jett, { table: "tasks", op: "update", id: task.id, patch: { status: "done", description: "hacked" } });
 assert.equal(upd.body.status, "done"); assert.equal(upd.body.description, "Fix footer");
 // messages: sender forced, private, recipient marks read
@@ -217,7 +218,7 @@ const addison = await addP(ben, { id: "wanner_a", person: { name: "Addison Wanne
 const ac = (await call(verify, { query: { t: new URL(addison.body.invited.devLink).searchParams.get("t") } })).headers["set-cookie"].split(";")[0];
 assert.ok((await call(data, { cookie: ac })).body.tables.projects.length >= 17, "board members see all");
 // group tasks: the board as a whole (e.g. an approval voted at a meeting); board members change its status, no accept step, no email
-const gtask = (await w(ben, { table: "tasks", op: "insert", row: { project_id: piP.body.id, description: "Board approval", assignee_id: "elin_j", assignee_body: "board" } })).body;
+const gtask = (await w(ben, { table: "tasks", op: "insert", row: { project_id: piP.body.id, est_hours: 2, description: "Board approval", assignee_id: "elin_j", assignee_body: "board" } })).body;
 assert.equal(gtask.assignee_id, null); assert.equal(gtask.assignee_body, "board"); assert.equal(gtask.assignment, null);
 assert.equal(outbox.filter((m) => m.subject === "New task: Board approval").length, 0);
 assert.equal((await w(ac, { table: "tasks", op: "update", id: gtask.id, patch: { status: "done" } })).body.status, "done", "a board member records it");

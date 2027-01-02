@@ -34,7 +34,7 @@ function demoDb(seed) {
         const src = T.tasks.filter((x) => x.project_id === from.id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)), ids = new Map();
         const start = r.start_date ? new Date(r.start_date).getTime() : Date.now(), fromStart = from.start_date ? new Date(from.start_date).getTime() : null;
         r.tasks = src.map((x, i) => {
-          const n = { id: uid(), project_id: r.id, description: x.description, skill: x.skill, hours_per_week: x.hours_per_week, status: "open", position: i, details: x.details || null,
+          const n = { id: uid(), project_id: r.id, description: x.description, skill: x.skill, est_hours: x.est_hours, status: "open", position: i, details: x.details || null,
             due: !r.is_template && x.due_offset_days != null ? new Date(start + x.due_offset_days * 864e5).toISOString().slice(0, 10) : null,
             due_offset_days: r.is_template ? (fromStart != null && x.due ? Math.round((new Date(x.due) - fromStart) / 864e5) : x.due_offset_days) : null,
             assignee_id: !r.is_template && extra.assign_all && !x.assignee_body ? r.owner_id : null, assignee_body: x.assignee_body || null, depends_on: [] };
@@ -212,6 +212,8 @@ function renderHome() {
   const asks = all.filter((t) => t.assignment === "pending"), mine = all.filter((t) => t.assignment !== "pending");
   // blocked tasks stay off Home until their prerequisites are done (they still show on the project)
   const ready = mine.filter((t) => state(t) !== "blocked"), later = mine.length - ready.length;
+  const myLoad = load(person(me.id) || me);
+  $("#my-load").textContent = all.length ? loadText(myLoad) : "";
   $("#my-tasks").innerHTML = !all.length ? `<p class="muted">Nothing assigned.</p>`
     : !asks.length && !ready.length && later ? `<p class="muted">Nothing to do right now. ${later} task${later > 1 ? "s" : ""} will appear here once what they wait on is done.</p>`
     : `${asks.length ? `<h3>Asked of you: accept or decline</h3>${asks.map((t) => taskRow(t, true)).join("")}` : ""}${ready.length ? `<h3>Ready now</h3>${ready.map((t) => taskRow(t, true)).join("")}` : ""}${later ? `<p class="muted" style="margin-top:8px">${later} more task${later > 1 ? "s" : ""} will appear here once what they wait on is done.</p>` : ""}`;
@@ -257,19 +259,19 @@ function taskRow(t, showProject) {
   const full = can("task.edit_any");
   const assign = full
     ? `<select data-asg="${t.id}" aria-label="Assignee"><option value="">unassigned</option><optgroup label="Group">${S.bodies.map((b) =>
-        `<option value="body:${b.id}"${b.id === t.assignee_body ? " selected" : ""}>${esc(b.name)}</option>`).join("")}</optgroup><optgroup label="Person">${rankFor(t.skill).map(({ p, sk, free }) =>
-        `<option value="${p.id}"${p.id === t.assignee_id ? " selected" : ""}>${esc(p.name)}${sk ? ` · ${t.skill}${sk.level ? " " + sk.level : ""}` : ""}${free != null ? ` · ${free}h free` : ""}</option>`).join("")}</optgroup></select>`
+        `<option value="body:${b.id}"${b.id === t.assignee_body ? " selected" : ""}>${esc(b.name)}</option>`).join("")}</optgroup><optgroup label="Person">${rankFor(t.skill).map(({ p, sk, load }) =>
+        `<option value="${p.id}"${p.id === t.assignee_id ? " selected" : ""}>${esc(p.name)}${sk ? ` · ${t.skill}${sk.level ? " " + sk.level : ""}` : ""} · ${esc(loadText(load, true))}</option>`).join("")}</optgroup></select>`
     : "";
   const fields = full ? `<div class="tfields">
         <label>Skill<select data-tskill="${t.id}"><option value="">none</option>${S.skill_vocabulary.map((v) => `<option${v.skill === t.skill ? " selected" : ""}>${esc(v.skill)}</option>`).join("")}</select></label>
-        <label>h/wk<input data-thours="${t.id}" type="number" min="0" step="0.5" value="${t.hours_per_week ?? ""}" /></label>
+        <label>Hours<input data-thours="${t.id}" type="number" min="0.25" step="0.25" value="${t.est_hours ?? ""}" /></label>
         <label>Due<input data-tdue="${t.id}" type="date" value="${t.due ? String(t.due).slice(0, 10) : ""}" /></label></div>` : "";
   const details = canEdit
     ? `<details class="tdet"><summary>${full ? "Edit task" : t.details ? "Details" : "Add details"}</summary>${fields}
         <textarea data-tdet="${t.id}" rows="3" placeholder="Details: what this involves, links, notes">${esc(t.details || "")}</textarea>
         <div class="row-end"><span class="muted" data-tdmsg="${t.id}" aria-live="polite"></span><button type="button" class="small" data-tdsave="${t.id}">Save</button></div></details>`
     : t.details ? `<details class="tdet"><summary>Details</summary><div class="tdtext">${esc(t.details)}</div></details>` : "";
-  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_body ? bodyName(t.assignee_body) : t.assignee_id ? nameOf(t.assignee_id) + (t.assignment === "pending" ? " (hasn't accepted yet)" : "") : t.declined_by ? `unassigned: ${nameOf(t.declined_by)} declined` : "unassigned", depText].filter(Boolean).join(" · ");
+  const meta = [t.skill, t.est_hours ? `~${+t.est_hours} h` : "no time estimate", t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_body ? bodyName(t.assignee_body) : t.assignee_id ? nameOf(t.assignee_id) + (t.assignment === "pending" ? " (hasn't accepted yet)" : "") : t.declined_by ? `unassigned: ${nameOf(t.declined_by)} declined` : "unassigned", depText].filter(Boolean).join(" · ");
   return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div>${details}</div><div class="tctl">${asked ? `<button class="small" data-accept="${t.id}">Accept</button><button class="small ghost" data-decline="${t.id}">Decline</button>` : ""}${assign}${status}</div></div>`;
 }
 const rerender = () => tab(location.hash.slice(1) || "home");
@@ -282,7 +284,7 @@ function wireTaskSelects(root) {
   root.querySelectorAll("[data-tdsave]").forEach((b) => (b.onclick = async () => {
     const id = b.dataset.tdsave, msg = root.querySelector(`[data-tdmsg="${id}"]`), f = (k) => root.querySelector(`[data-${k}="${id}"]`);
     const patch = { details: f("tdet").value.trim() || null };
-    if (f("tskill")) Object.assign(patch, { skill: f("tskill").value || null, hours_per_week: f("thours").value === "" ? null : +f("thours").value, due: f("tdue").value || null });
+    if (f("tskill")) Object.assign(patch, { skill: f("tskill").value || null, est_hours: f("thours").value === "" ? null : +f("thours").value, due: f("tdue").value || null });
     try { await db.update("tasks", { id }, patch); Object.assign(S.tasks.find((t) => t.id === id), patch); msg.textContent = "Saved"; if (f("tskill")) setTimeout(rerender, 600); }
     catch (x) { msg.textContent = "Couldn't save: " + x.message; }
   }));
@@ -320,9 +322,9 @@ function renderProjects() {
   const list = projects.filter((p) => projFilter === "archived" ? p.status === "archived" : p.status !== "archived" && (projFilter === "all" || p.kind === projFilter));
   $("#proj-list").innerHTML = list.map((p) => {
     const tasks = S.tasks.filter((t) => t.project_id === p.id);
-    const hrs = tasks.filter((t) => t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
+    const open = tasks.filter((t) => t.status !== "done"), hrs = open.reduce((a, t) => a + (+t.est_hours || 0), 0), noEst = open.filter((t) => !t.est_hours).length;
     const done = tasks.filter((t) => t.status === "done").length;
-    return `<div class="card"><div class="meta">${esc(p.kind)} · ${leadLabel(p.kind)} ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ${hrs} h/wk open` : ""}${p.cycle ? " · recurring" : ""}</div>
+    return `<div class="card"><div class="meta">${esc(p.kind)} · ${leadLabel(p.kind)} ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ~${hrs} h open` : ""}${noEst ? ` · ${noEst} without a time estimate` : ""}${p.cycle ? " · recurring" : ""}</div>
       <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span></h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
       ${can("project.edit") ? `<div class="leadrow"><label>${leadLabel(p.kind) === "PI" ? "PI" : leadLabel(p.kind) === "responsible" ? "Responsible" : "Lead"}
@@ -447,10 +449,10 @@ function renderTemplates() {
         <button class="small">Save schedule</button><span class="field-err" aria-live="polite"></span>
       </form>
       <div>${steps.map((s, i) => `<div class="step"><span class="n">${i + 1}</span><span>${esc(s.description)}</span>
-        <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`, deps(s).length ? `after ${deps(s).map(taskNo).join(", ")}` : ""].filter(Boolean).join(" · ")}</span>
+        <span class="muted">${[s.skill, s.est_hours ? `~${+s.est_hours} h` : "no time estimate", s.due_offset_days != null && `day ${s.due_offset_days}`, deps(s).length ? `after ${deps(s).map(taskNo).join(", ")}` : ""].filter(Boolean).join(" · ")}</span>
         <button data-rmstep="${s.id}" aria-label="Delete step">×</button></div>`).join("") || `<p class="muted">No steps yet.</p>`}</div>
       <form class="step-form" data-tpl="${t.id}"><input name="description" placeholder="New step" required />
-        <input name="skill" list="dl-skills" placeholder="Skill" /><input name="offset" type="number" min="0" placeholder="Day" title="Days after the project starts" />
+        <input name="skill" list="dl-skills" placeholder="Skill" /><input name="hours" type="number" min="0.25" step="0.25" placeholder="Hours" title="Roughly how many hours the step takes" required /><input name="offset" type="number" min="0" placeholder="Day" title="Days after the project starts" />
         <input name="after" placeholder="After step #" title="Steps that must finish first, e.g. 2,3. Blank: no prerequisite." />
         <button class="small">Add step</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form></div>`;
   }).join("");
@@ -486,7 +488,7 @@ function renderTemplates() {
     }
     try {
       const r = await db.insert("tasks", { project_id: f.dataset.tpl, position: Math.max(-1, ...steps.map((s) => s.position ?? 0)) + 1, description: f.description.value.trim(), skill,
-        due_offset_days: f.offset.value === "" ? null : +f.offset.value, depends_on, status: "open" });
+        due_offset_days: f.offset.value === "" ? null : +f.offset.value, est_hours: +f.hours.value, depends_on, status: "open" });
       S.tasks.push(r); renderTemplates();
     } catch (x) { err.textContent = "Couldn't add: " + x.message; }
   }));
@@ -500,30 +502,36 @@ $("#tpl-form").onsubmit = async (e) => {
 };
 
 function taskForm(pid) {
-  return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1.1fr .55fr .55fr 1.3fr .6fr auto;gap:6px;margin-top:8px">
+  return `<form data-proj="${pid}" style="display:grid;grid-template-columns:2fr 1.1fr .6fr 1.3fr .6fr auto;gap:6px;margin-top:8px">
     <input name="description" placeholder="New task" required />
     <input name="skill" list="dl-skills" placeholder="Skill: pick or type" />
-    <input name="hours" type="number" min="0" step="0.5" placeholder="h/wk" /><input name="weeks" type="number" min="0" placeholder="wks" />
+    <input name="hours" type="number" min="0.25" step="0.25" placeholder="Hours" title="Roughly how many hours the task takes in total" required />
     <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: person or group" /><datalist id="dl-asg-${pid}"></datalist>
     <input name="after" placeholder="After #" title="Task numbers that must be done first, e.g. 2,3. Blank: no prerequisite." />
     <button class="small">Add</button>
     <textarea name="details" rows="2" placeholder="Details (optional): what this involves, links, notes" style="grid-column:1/-1"></textarea><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
 }
-// committed hours = open tasks assigned to the person
-const committed = (pid) => S.tasks.filter((t) => t.assignee_id === pid && t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
-// people ranked for a skill: who has it (and how well), then who has the most free hours
+// time: every task carries an approximate total in hours. A person's load is the hours of their open tasks,
+// and dividing by the hours a week they give says how many weeks of work they already have.
+function load(p) {
+  const open = S.tasks.filter((t) => t.assignee_id === p.id && t.status !== "done");
+  const h = open.reduce((a, t) => a + (+t.est_hours || 0), 0);
+  return { h, wk: p.hours_per_week > 0 ? h / p.hours_per_week : null, gives: p.hours_per_week, unknown: open.filter((t) => !t.est_hours).length };
+}
+const num = (x) => (Math.round(x * 10) / 10).toString();
+const loadText = (l, short) => `${num(l.h)} h open${l.wk != null ? ` ≈ ${num(l.wk)} wk${short ? "" : ` at ${num(l.gives)} h/wk`}` : short ? "" : " · weekly hours unknown"}${l.unknown && !short ? ` · ${l.unknown} task${l.unknown > 1 ? "s" : ""} without an estimate` : ""}`;
+// people ranked for a skill: who has it (and how well), then who has the least work queued (in weeks)
 function rankFor(skill) {
   return S.people.map((p) => {
     const sk = skill ? S.skills.find((s) => s.person_id === p.id && s.skill === skill) : null;
-    const free = p.hours_per_week == null ? null : p.hours_per_week - committed(p.id);
-    return { p, sk, free };
-  }).sort((a, b) => (!!b.sk - !!a.sk) || ((b.sk?.level || 0) - (a.sk?.level || 0)) || ((b.free ?? -1) - (a.free ?? -1)) || a.p.name.localeCompare(b.p.name));
+    return { p, sk, load: load(p) };
+  }).sort((a, b) => (!!b.sk - !!a.sk) || ((b.sk?.level || 0) - (a.sk?.level || 0)) || ((a.load.wk ?? 1e9) - (b.load.wk ?? 1e9)) || a.p.name.localeCompare(b.p.name));
 }
 function suggest(form) {
   const skill = slug(form.skill.value).replace(/_/g, "-");
   const ranked = rankFor(skill);
-  form.querySelector("datalist").innerHTML = S.bodies.map((b) => `<option value="${esc(b.name)}" label="group">`).join("") + ranked.map(({ p, sk, free }) =>
-    `<option value="${esc(p.name)}" label="${sk ? "has skill" + (sk.level ? " · level " + sk.level : "") : ""}${free != null ? ` · ${free} h free` : ""}">`).join("");
+  form.querySelector("datalist").innerHTML = S.bodies.map((b) => `<option value="${esc(b.name)}" label="group">`).join("") + ranked.map(({ p, sk, load }) =>
+    `<option value="${esc(p.name)}" label="${sk ? "has skill" + (sk.level ? " · level " + sk.level + " · " : " · ") : ""}${esc(loadText(load, true))}">`).join("");
 }
 async function addTask(e) {
   e.preventDefault(); const f = e.target, err = f.querySelector(".field-err"); err.textContent = "";
@@ -546,7 +554,7 @@ async function addTask(e) {
     }
     const position = existing.length ? Math.max(...existing.map((t) => t.position ?? 0)) + 1 : 0;
     const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill, position, depends_on,
-      hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, assignee_body: grp?.id || null, status: "open", details: f.details.value.trim() || null });
+      est_hours: +f.hours.value, assignee_id: who?.id || null, assignee_body: grp?.id || null, status: "open", details: f.details.value.trim() || null });
     S.tasks.push(r); renderProjects();
   } catch (x) { err.textContent = "Couldn't add: " + x.message; }
 }
@@ -602,7 +610,7 @@ function renderPeople() {
   $("#people-list").innerHTML = rows.map(({ p, role, status }) => {
     const other = S.memberships.filter((m) => m.person_id === p.id && m.body_id !== bodyView).map((m) => S.bodies.find((b) => b.id === m.body_id)?.name.toLowerCase());
     const tags = S.skills.filter((s) => s.person_id === p.id).map((s) => `<button class="tag${s.skill === skillFilter ? " on" : ""}" data-s="${esc(s.skill)}">${esc(s.skill)}${s.level ? " · " + s.level : ""}</button>`).join("") || `<span class="rl">skills not recorded</span>`;
-    const free = p.hours_per_week == null ? "hours ?" : `${p.hours_per_week} h/wk · ${p.hours_per_week - committed(p.id)} free`;
+    const free = p.hours_per_week == null ? "hours ?" : `${p.hours_per_week} h/wk · ${loadText(load(p), true)}`;
     return `<div class="person"><div><div class="nm">${esc(p.name)}</div><div class="rl">${esc(role || "")}${other.length ? " · also " + esc(other.join(", ")) : ""}</div>
       ${p.availability_notes ? `<div class="rl">${esc(p.availability_notes)}</div>` : ""}<div>${tags}</div></div>
       <div class="right"><span class="hours">${free}</span>${status ? `<span class="pill ${status}">${status}</span>` : ""}

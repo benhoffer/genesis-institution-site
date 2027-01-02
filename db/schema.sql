@@ -61,7 +61,7 @@ create table tasks (
   project_id uuid references projects(id) on delete cascade,
   description text not null,
   skill text references skill_vocabulary(skill),
-  hours_per_week numeric, weeks int,
+  est_hours numeric,                        -- approximate total hours the task takes
   assignee_id text references people(id),
   assignee_body text references bodies(id) on delete set null,  -- or a whole group (e.g. the board, at a meeting)
   status text not null default 'open',
