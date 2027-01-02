@@ -128,7 +128,14 @@ function whoBar(label) {
 function tab(name) {
   if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "profile"].includes(name) || (name === "workflows" && !can("workflow.edit"))) name = "home";
   location.hash = name;
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  const top = ["suggestions", "workflows"].includes(name) ? "projects" : name;
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === top));
+  // Projects has three parts: the projects, suggestions, and (admins) workflow templates
+  document.querySelectorAll(".subnav").forEach((n) => {
+    const parts = [["projects", "Projects"], ["suggestions", `Suggestions${(S.suggestions || []).filter((s) => s.status === "open").length ? ` (${S.suggestions.filter((s) => s.status === "open").length} open)` : ""}`], ...(can("workflow.edit") ? [["workflows", "Workflows"]] : [])];
+    n.innerHTML = parts.map(([k, l]) => `<button class="chip${k === name ? " on" : ""}" data-sub="${k}">${l}</button>`).join("");
+    n.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => tab(b.dataset.sub)));
+  });
   show("#view-" + name);
   ({ home: renderHome, projects: renderProjects, suggestions: renderSuggestions, workflows: renderTemplates, people: renderPeople, paperwork: renderPaperwork, profile: renderProfile })[name]();
 }

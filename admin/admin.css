@@ -152,3 +152,6 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .sg-decide select, .sg-decide input { font: 13px var(--sans); padding: 3px 6px; width: auto; }
 .sg-decide input { flex: 1; min-width: 180px; }
 #sg-form select { font-size: 15px; }
+
+.subnav { display: flex; gap: 6px; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.subnav .chip { font-size: 14px; }

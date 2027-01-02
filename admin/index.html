@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/admin.css?v=14" />
+  <link rel="stylesheet" href="/admin/admin.css?v=15" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
 </head>
 <body>
@@ -17,8 +17,6 @@
     <nav id="tabs" hidden>
       <button data-tab="home">Home</button>
       <button data-tab="projects">Projects</button>
-      <button data-tab="suggestions">Suggestions</button>
-      <button data-tab="workflows" data-cap="workflow.edit" hidden>Workflows</button>
       <button data-tab="people">People</button>
       <button data-tab="paperwork">Paperwork</button>
     </nav>
@@ -91,6 +89,7 @@
     </section>
 
     <section id="view-projects" class="view" hidden>
+      <nav class="subnav"></nav>
       <div class="filters" id="proj-filters"></div>
       <form id="proj-form" class="card" data-cap="project.propose" hidden>
         <input id="proj-name" placeholder="Project name" required />
@@ -111,6 +110,7 @@
     </section>
 
     <section id="view-suggestions" class="view" hidden>
+      <nav class="subnav"></nav>
       <h2>Project suggestions</h2>
       <p class="muted">Anyone can suggest a research or operations project and comment on others'. Open suggestions go to the next board meeting, which adopts them into the agenda or not.</p>
       <form id="sg-form" class="card">
@@ -129,6 +129,7 @@
     </section>
 
     <section id="view-workflows" class="view" hidden>
+      <nav class="subnav"></nav>
       <h2>Workflow templates</h2>
         <p class="muted">Reusable step lists. Pick one when creating a project and its steps become tasks, with due dates counted from the start.</p>
         <div id="tpl-list"></div>
@@ -216,6 +217,6 @@
   </dialog>
 
   <script>if (["localhost","127.0.0.1"].includes(location.hostname)) document.write('<script src="/admin/demo-data.js"><\/script>')</script>
-  <script type="module" src="/admin/admin.js?v=19"></script>
+  <script type="module" src="/admin/admin.js?v=20"></script>
 </body>
 </html>
