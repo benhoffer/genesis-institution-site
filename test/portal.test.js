@@ -92,6 +92,10 @@ const dt = gp.body.tasks[0];
 assert.equal((await w(ben, { table: "tasks", op: "update", id: dt.id, patch: { details: "Check the NEH guidelines PDF" } })).code, 200);
 const saved2 = await w(ben, { table: "workflow_templates", op: "insert", row: { name: "NEH grant workflow 2" }, from_project: gp.body.id });
 assert.equal(saved2.body.steps[0].details, "Check the NEH guidelines PDF");
+// whole project to its PI at creation
+const piP = await w(ben, { table: "projects", op: "insert", row: { name: "Second interview", kind: "research", status: "active", owner_id: "strah_h" },
+  template_id: d.tables.workflow_templates.find((t) => t.name === "Grant application").id, assign_all: true });
+assert.ok(piP.body.tasks.every((t) => t.assignee_id === "strah_h"));
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;

@@ -28,7 +28,7 @@ function demoDb(seed) {
         r.tasks = steps.map((s, i) => {
           const after = s.after_positions == null ? (i > 0 ? [i - 1] : []) : s.after_positions.map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
           const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
-          const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open", position: i, depends_on: after.map((j) => ids[j]) };
+          const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open", position: i, depends_on: after.map((j) => ids[j]), details: s.details || null, assignee_id: extra.assign_all ? r.owner_id : null };
           ids.push(task.id); T.tasks.push(task); return task;
         });
       }
@@ -209,13 +209,22 @@ function taskRow(t, showProject) {
   const status = canEdit
     ? `<select data-task="${t.id}" aria-label="Task status">${[...new Set([...STATUSES, t.status])].map((v) => `<option value="${esc(v)}"${v === t.status ? " selected" : ""}>${esc(label(v))}</option>`).join("")}</select>`
     : "";
+  const full = can("task.edit_any");
+  const assign = full
+    ? `<select data-asg="${t.id}" aria-label="Assignee"><option value="">unassigned</option>${rankFor(t.skill).map(({ p, sk, free }) =>
+        `<option value="${p.id}"${p.id === t.assignee_id ? " selected" : ""}>${esc(p.name)}${sk ? ` · ${t.skill}${sk.level ? " " + sk.level : ""}` : ""}${free != null ? ` · ${free}h free` : ""}</option>`).join("")}</select>`
+    : "";
+  const fields = full ? `<div class="tfields">
+        <label>Skill<select data-tskill="${t.id}"><option value="">none</option>${S.skill_vocabulary.map((v) => `<option${v.skill === t.skill ? " selected" : ""}>${esc(v.skill)}</option>`).join("")}</select></label>
+        <label>h/wk<input data-thours="${t.id}" type="number" min="0" step="0.5" value="${t.hours_per_week ?? ""}" /></label>
+        <label>Due<input data-tdue="${t.id}" type="date" value="${t.due ? String(t.due).slice(0, 10) : ""}" /></label></div>` : "";
   const details = canEdit
-    ? `<details class="tdet"${t.details ? "" : ""}><summary>${t.details ? "Details" : "Add details"}</summary>
-        <textarea data-tdet="${t.id}" rows="3" placeholder="What this involves, links, notes">${esc(t.details || "")}</textarea>
-        <div class="row-end"><span class="muted" data-tdmsg="${t.id}" aria-live="polite"></span><button type="button" class="small" data-tdsave="${t.id}">Save details</button></div></details>`
+    ? `<details class="tdet"><summary>${full ? "Edit task" : t.details ? "Details" : "Add details"}</summary>${fields}
+        <textarea data-tdet="${t.id}" rows="3" placeholder="Details: what this involves, links, notes">${esc(t.details || "")}</textarea>
+        <div class="row-end"><span class="muted" data-tdmsg="${t.id}" aria-live="polite"></span><button type="button" class="small" data-tdsave="${t.id}">Save</button></div></details>`
     : t.details ? `<details class="tdet"><summary>Details</summary><div class="tdtext">${esc(t.details)}</div></details>` : "";
   const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned", depText].filter(Boolean).join(" · ");
-  return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div>${details}</div>${status}</div>`;
+  return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div>${details}</div><div class="tctl">${assign}${status}</div></div>`;
 }
 const rerender = () => tab(location.hash.slice(1) || "home");
 function wireTaskSelects(root) {
@@ -225,9 +234,16 @@ function wireTaskSelects(root) {
     catch (x) { alert("Couldn't change status: " + x.message); }
   }));
   root.querySelectorAll("[data-tdsave]").forEach((b) => (b.onclick = async () => {
-    const id = b.dataset.tdsave, v = root.querySelector(`[data-tdet="${id}"]`).value.trim() || null, msg = root.querySelector(`[data-tdmsg="${id}"]`);
-    try { await db.update("tasks", { id }, { details: v }); S.tasks.find((t) => t.id === id).details = v; msg.textContent = "Saved"; }
+    const id = b.dataset.tdsave, msg = root.querySelector(`[data-tdmsg="${id}"]`), f = (k) => root.querySelector(`[data-${k}="${id}"]`);
+    const patch = { details: f("tdet").value.trim() || null };
+    if (f("tskill")) Object.assign(patch, { skill: f("tskill").value || null, hours_per_week: f("thours").value === "" ? null : +f("thours").value, due: f("tdue").value || null });
+    try { await db.update("tasks", { id }, patch); Object.assign(S.tasks.find((t) => t.id === id), patch); msg.textContent = "Saved"; if (f("tskill")) setTimeout(rerender, 600); }
     catch (x) { msg.textContent = "Couldn't save: " + x.message; }
+  }));
+  root.querySelectorAll("[data-asg]").forEach((s) => (s.onchange = async () => {
+    const v = s.value || null;
+    try { await db.update("tasks", { id: s.dataset.asg }, { assignee_id: v }); S.tasks.find((t) => t.id === s.dataset.asg).assignee_id = v; rerender(); }
+    catch (x) { alert("Couldn't assign: " + x.message); }
   }));
 }
 function renderProjects() {
@@ -243,6 +259,9 @@ function renderProjects() {
       <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span>
         ${p.status === "proposed" && can("project.edit") ? `<button class="small" data-approve="${p.id}">Approve</button>` : ""}</h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
+      ${can("project.edit") ? `<div class="leadrow"><label>${leadLabel(p.kind) === "PI" ? "PI" : leadLabel(p.kind) === "responsible" ? "Responsible" : "Lead"}
+          <select data-lead="${p.id}"><option value="">nobody</option>${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}"${x.id === p.owner_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+          ${p.owner_id && tasks.some((t) => !t.assignee_id && t.status !== "done") ? `<button class="small ghost" data-assignall="${p.id}">Give all unassigned tasks to ${esc(nameOf(p.owner_id))}</button>` : ""}</div>` : ""}
       <div>${projTasks(p.id).map((t) => taskRow(t)).join("")}</div>
       ${can("task.create") ? taskForm(p.id) : ""}
       ${can("workflow.edit") && tasks.length ? `<div class="row-end" style="margin-top:6px"><button class="small ghost" data-savetpl="${p.id}">Save as workflow template</button></div>` : ""}</div>`;
@@ -250,6 +269,17 @@ function renderProjects() {
   wireTaskSelects($("#proj-list"));
   $("#proj-list").querySelectorAll("form[data-proj]").forEach((f) => (f.onsubmit = addTask));
   $("#proj-list").querySelectorAll("input[name=skill]").forEach((s) => { s.oninput = () => suggest(s.form); suggest(s.form); });
+  $("#proj-list").querySelectorAll("[data-lead]").forEach((s) => (s.onchange = async () => {
+    try { await db.update("projects", { id: s.dataset.lead }, { owner_id: s.value || null }); S.projects.find((x) => x.id === s.dataset.lead).owner_id = s.value || null; renderProjects(); }
+    catch (x) { alert("Couldn't change: " + x.message); }
+  }));
+  $("#proj-list").querySelectorAll("[data-assignall]").forEach((b) => (b.onclick = async () => {
+    const pr = S.projects.find((x) => x.id === b.dataset.assignall);
+    const todo = S.tasks.filter((t) => t.project_id === pr.id && !t.assignee_id && t.status !== "done");
+    b.disabled = true;
+    try { for (const t of todo) { await db.update("tasks", { id: t.id }, { assignee_id: pr.owner_id }); t.assignee_id = pr.owner_id; } renderProjects(); }
+    catch (x) { alert("Couldn't assign: " + x.message); b.disabled = false; }
+  }));
   $("#proj-list").querySelectorAll("[data-savetpl]").forEach((b) => (b.onclick = async () => {
     const pr = S.projects.find((x) => x.id === b.dataset.savetpl);
     const name = prompt("Name for this workflow template:", pr.name); if (!name?.trim()) return;
@@ -355,13 +385,17 @@ function taskForm(pid) {
 }
 // committed hours = open tasks assigned to the person
 const committed = (pid) => S.tasks.filter((t) => t.assignee_id === pid && t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
-function suggest(form) {
-  const skill = slug(form.skill.value).replace(/_/g, "-");
-  const ranked = S.people.map((p) => {
-    const sk = S.skills.find((s) => s.person_id === p.id && s.skill === skill);
+// people ranked for a skill: who has it (and how well), then who has the most free hours
+function rankFor(skill) {
+  return S.people.map((p) => {
+    const sk = skill ? S.skills.find((s) => s.person_id === p.id && s.skill === skill) : null;
     const free = p.hours_per_week == null ? null : p.hours_per_week - committed(p.id);
     return { p, sk, free };
-  }).sort((a, b) => (!!b.sk - !!a.sk) || ((b.sk?.level || 0) - (a.sk?.level || 0)) || ((b.free ?? -1) - (a.free ?? -1)));
+  }).sort((a, b) => (!!b.sk - !!a.sk) || ((b.sk?.level || 0) - (a.sk?.level || 0)) || ((b.free ?? -1) - (a.free ?? -1)) || a.p.name.localeCompare(b.p.name));
+}
+function suggest(form) {
+  const skill = slug(form.skill.value).replace(/_/g, "-");
+  const ranked = rankFor(skill);
   form.querySelector("datalist").innerHTML = ranked.map(({ p, sk, free }) =>
     `<option value="${esc(p.name)}" label="${sk ? "has skill" + (sk.level ? " · level " + sk.level : "") : ""}${free != null ? ` · ${free} h free` : ""}">`).join("");
 }
@@ -396,9 +430,13 @@ $("#proj-form").onsubmit = async (e) => {
   const tname = $("#proj-template").value.trim();
   const tpl = tname ? (S.workflow_templates || []).find((t) => t.name.toLowerCase() === tname.toLowerCase()) : null;
   if (tname && !tpl) { $("#proj-note").textContent = `No workflow template called "${tname}". Pick one from the list or leave it blank.`; return; }
+  const leadName = can("project.create") ? $("#proj-lead").value.trim() : "";
+  const lead = leadName ? byName(leadName) : me;
+  if (!lead) { $("#proj-note").textContent = `"${leadName}" isn't in the directory. Pick a name from the list.`; return; }
+  const assignAll = can("project.create") && $("#proj-assignall").checked;
   try {
-    const r = await db.insert("projects", { name: $("#proj-name").value, kind: slug($("#proj-kind").value) || "research", status, description: $("#proj-desc").value, owner_id: me.id,
-      start_date: tpl ? new Date().toISOString().slice(0, 10) : null }, tpl ? { template_id: tpl.id } : {});
+    const r = await db.insert("projects", { name: $("#proj-name").value, kind: slug($("#proj-kind").value) || "research", status, description: $("#proj-desc").value, owner_id: lead.id,
+      start_date: tpl ? new Date().toISOString().slice(0, 10) : null }, tpl ? { template_id: tpl.id, assign_all: assignAll } : {});
     const tasks = r.tasks || []; delete r.tasks;
     S.projects.push(r); S.tasks.push(...tasks); e.target.reset(); fillLists(); renderProjects();
     if (tpl) $("#proj-note").textContent = `Created with ${tasks.length} tasks from "${tpl.name}".`;

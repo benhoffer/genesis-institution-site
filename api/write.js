@@ -75,7 +75,7 @@ export default async function handler(req, res) {
     if (table === "projects" && req.body.template_id) {
       await q(`update projects set template_id = $1 where id = $2`, [req.body.template_id, r.id]);
       r.template_id = req.body.template_id;
-      r.tasks = await expandTemplate(r, req.body.template_id);
+      r.tasks = await expandTemplate(r, req.body.template_id, req.body.assign_all && r.owner_id ? r.owner_id : null);
     }
     if (table === "workflow_templates" && req.body.from_project) r.steps = await saveAsTemplate(r.id, req.body.from_project);
     return res.status(200).json(clean(table, r));
