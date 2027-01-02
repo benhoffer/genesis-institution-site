@@ -32,16 +32,30 @@ create table skills (
   source text,
   primary key (person_id, skill)
 );
+-- The portal has two primitives, people and tasks. Projects are groups of tasks; a template is a
+-- project marked is_template whose tasks are the steps; a suggestion is a project with status
+-- 'suggested'. Every communication (note, comment, feedback, announcement, board decision) is a message.
 create table projects (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   kind text not null default 'research',
-  status text not null default 'idea',
-  owner_id text references people(id),
+  status text not null default 'idea',       -- suggested | not_adopted | idea | approved | active | done | archived | template …
+  owner_id text references people(id),       -- PI (research) or responsible (operations); on a template, who recurring cycles go to
+  created_by text references people(id) on delete set null,
   description text,
   start_date date, end_date date,
-  created_at timestamptz default now()
+  created_at timestamptz default now(),
+  is_template boolean not null default false,
+  template_id uuid references projects(id) on delete set null,  -- the template this project was started from
+  cycle text,                                                    -- recurring projects: the deadline year
+  -- recurring templates (e.g. annual filings): a project is created lead_days before each deadline
+  repeat_years int,            -- null = not recurring; 1 = every year; 2 = every other year
+  anchor_year int,             -- a year the deadline falls in (for every-other-year schedules)
+  due_month int, due_day int,  -- the deadline
+  lead_days int                -- start this many days before the deadline (default 60)
 );
+create unique index projects_template_cycle on projects (template_id, cycle) where template_id is not null and cycle is not null;
+create unique index projects_template_name on projects (lower(name)) where is_template;
 create table tasks (
   id uuid primary key default gen_random_uuid(),
   project_id uuid references projects(id) on delete cascade,
@@ -51,24 +65,24 @@ create table tasks (
   assignee_id text references people(id),
   status text not null default 'open',
   due date,
+  due_offset_days int,                      -- template tasks: days after the project's start
   position int not null default 0,
   depends_on uuid[] not null default '{}',  -- task ids that must be done first
   details text,                             -- what the task involves, links, notes
   assignment text,                          -- pending (assignee hasn't answered) | accepted
   declined_by text references people(id) on delete set null
 );
-create table announcements (
-  id uuid primary key default gen_random_uuid(),
-  title text not null, body text,
-  author_id text references people(id),
-  pinned boolean default false,
-  created_at timestamptz default now()
-);
 create table messages (
   id uuid primary key default gen_random_uuid(),
+  kind text not null default 'note',   -- note (person to person) | comment (on a project or task) | feedback (on the portal) | announcement | decision (the board's, on a suggestion)
   sender_id text references people(id) not null,
-  recipient_id text references people(id) not null,
+  recipient_id text references people(id),
+  project_id uuid references projects(id) on delete cascade,
+  task_id uuid references tasks(id) on delete cascade,
+  title text,                          -- announcements: title; feedback: the page it was sent from
   body text not null,
+  pinned boolean not null default false,
+  status text,                         -- feedback: new | handled
   created_at timestamptz default now(),
   read_at timestamptz
 );
@@ -94,65 +108,5 @@ create table sessions (
   id text primary key,
   person_id text references people(id) on delete cascade,
   expires_at timestamptz not null,
-  created_at timestamptz default now()
-);
-
--- feedback on the portal itself (admins read it)
-create table feedback (
-  id uuid primary key default gen_random_uuid(),
-  person_id text references people(id) on delete set null,
-  page text,
-  body text not null,
-  status text not null default 'new',
-  created_at timestamptz default now()
-);
-
--- workflow templates: reusable step lists; a new research or operations project can start from one
-create table workflow_templates (
-  id uuid primary key default gen_random_uuid(),
-  name text not null unique,
-  description text,
-  created_at timestamptz default now(),
-  -- recurring (e.g. annual filings): a project is created automatically lead_days before each deadline
-  repeat_years int,            -- null = not recurring; 1 = every year; 2 = every other year
-  anchor_year int,             -- a year the deadline falls in (for every-other-year schedules)
-  due_month int, due_day int,  -- the deadline
-  lead_days int default 60,    -- start this many days before the deadline
-  default_assignee_id text references people(id) on delete set null,
-  default_kind text default 'operations'
-);
-alter table projects add column template_id uuid references workflow_templates(id) on delete set null;
-alter table projects add column cycle text;
-create unique index projects_template_cycle on projects (template_id, cycle) where template_id is not null and cycle is not null;
-create table workflow_steps (
-  id uuid primary key default gen_random_uuid(),
-  template_id uuid references workflow_templates(id) on delete cascade,
-  position int not null default 0,
-  description text not null,
-  skill text references skill_vocabulary(skill),
-  hours_per_week numeric,
-  due_offset_days int,  -- days after the project's start
-  after_positions int[], -- steps that must finish first; empty = none
-  details text
-);
-
--- project suggestions: anyone proposes a research or operations project and comments on others';
--- the board considers open ones at its next meeting and adopts them into the agenda or not
-create table suggestions (
-  id uuid primary key default gen_random_uuid(),
-  kind text not null default 'research',
-  title text not null,
-  body text,
-  author_id text references people(id) on delete set null,
-  status text not null default 'open',   -- open | adopted | not_adopted
-  decision_note text,                    -- the board's reason, meeting date
-  project_id uuid references projects(id) on delete set null,
-  created_at timestamptz default now()
-);
-create table suggestion_comments (
-  id uuid primary key default gen_random_uuid(),
-  suggestion_id uuid references suggestions(id) on delete cascade,
-  author_id text references people(id) on delete set null,
-  body text not null,
   created_at timestamptz default now()
 );

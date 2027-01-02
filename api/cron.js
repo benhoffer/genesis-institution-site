@@ -1,7 +1,7 @@
-// Daily (vercel.json crons): create this cycle's project for each recurring workflow template
+// Daily (vercel.json crons): create this cycle's project for each recurring template
 // once its start date (deadline minus lead_days) arrives. Safe to run repeatedly.
 import { q } from "./_lib.js";
-import { expandTemplate } from "./write.js";
+import { copyTasks } from "./write.js";
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -18,19 +18,20 @@ export function nextDeadline(t, today) {
 export async function runRecurring(today = new Date()) {
   today = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
   const created = [];
-  const templates = await q(`select * from workflow_templates where repeat_years is not null and due_month is not null and due_day is not null`);
+  const templates = await q(`select * from projects where is_template and repeat_years is not null and due_month is not null and due_day is not null`);
   for (const t of templates) {
     const deadline = nextDeadline(t, today);
     if (!deadline) continue;
     const start = new Date(deadline.getTime() - (t.lead_days ?? 60) * 864e5);
     if (today < start) continue;
     const cycle = String(deadline.getUTCFullYear());
+    // the template's lead (owner_id) is responsible for each cycle and gets its tasks
     const [p] = await q(`insert into projects (name, kind, status, owner_id, description, start_date, end_date, template_id, cycle)
       values ($1, $2, 'active', $3, $4, $5, $6, $7, $8) on conflict do nothing returning *`,
-      [`${t.name} ${cycle}`, t.default_kind || "operations", t.default_assignee_id, `Recurring: due ${iso(deadline)}. ${t.description || ""}`.trim(),
+      [`${t.name} ${cycle}`, t.kind || "operations", t.owner_id, `Recurring: due ${iso(deadline)}. ${t.description || ""}`.trim(),
        iso(start), iso(deadline), t.id, cycle]);
     if (!p) continue; // already created this cycle
-    p.tasks = await expandTemplate(p, t.id, t.default_assignee_id);
+    p.tasks = await copyTasks(t, p, { assignee: t.owner_id });
     created.push({ name: p.name, tasks: p.tasks.length });
   }
   return created;

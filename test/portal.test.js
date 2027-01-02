@@ -54,34 +54,49 @@ assert.ok(d.tables.people.length >= 12 && d.tables.projects.length >= 16);
 assert.equal((await call(data, { cookie: jett })).body.tables.people.find((p) => p.id === "hoffer_b").email, null, "emails hidden from non-admins");
 
 const w = (cookie, body) => call(write, { method: "POST", cookie, body });
-// volunteers propose, don't create
-assert.equal((await w(jett, { table: "projects", op: "insert", row: { name: "X", status: "idea" } })).code, 403);
-const prop = await w(jett, { table: "projects", op: "insert", row: { name: "Jett idea", status: "proposed" } });
-assert.equal(prop.code, 200);
-assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).code, 403);
+// anyone suggests a project (it goes to the board); only admins create one directly
+const prop = await w(jett, { table: "projects", op: "insert", row: { name: "Jett idea", kind: "research", status: "active", owner_id: "hoffer_b" } });
+assert.equal(prop.code, 200); assert.equal(prop.body.status, "suggested", "non-admin insert is a suggestion"); assert.equal(prop.body.owner_id, "elin_j"); assert.equal(prop.body.created_by, "elin_j");
+assert.equal((await w(jett, { table: "projects", op: "insert", row: { name: "Tpl", kind: "research", is_template: true } })).code, 403, "volunteer can't make templates");
+assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id, patch: { status: "active" } })).code, 403);
+assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id, patch: { description: "Front Porch Forum" } })).code, 200, "suggester edits while open");
 assert.equal((await w(ben, { table: "projects", op: "update", id: prop.body.id, patch: { status: "idea" } })).body.status, "idea");
-// only board and staff make projects; others don't see workflow templates either
+assert.equal((await w(jett, { table: "projects", op: "update", id: prop.body.id, patch: { description: "x" } })).code, 403, "locked once decided");
+// templates go only to board, staff and admins
 await pg.exec(`update memberships set status = 'pending' where person_id = 'elin_j'`);
-assert.equal((await w(jett, { table: "projects", op: "insert", row: { name: "Outsider idea", status: "proposed" } })).code, 403, "volunteer outside board/staff");
-assert.equal((await call(data, { cookie: jett })).body.tables.workflow_templates.length, 0);
+const outsider = (await call(data, { cookie: jett })).body.tables;
+assert.equal(outsider.projects.filter((p) => p.is_template).length, 0, "no templates outside board/staff");
 await pg.exec(`update memberships set status = 'active' where person_id = 'elin_j'`);
-assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops: bank signers", kind: "operations", status: "active" } })).code, 200, "owner creates projects");
-assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).code, 200, "admin creates projects");
-// workflow templates: project created from a template gets its steps as tasks; only admins edit templates
-const tpl = d.tables.workflow_templates.find((t) => t.name === "Grant application");
+assert.ok((await call(data, { cookie: jett })).body.tables.projects.some((p) => p.is_template), "staff see templates");
+assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops: bank signers", kind: "operations", status: "active" } })).body.status, "active", "owner creates projects");
+assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).body.status, "idea", "admin creates projects");
+// templates: a project started from one gets copies of its tasks, dependencies remapped
+const tpl = d.tables.projects.find((p) => p.is_template && p.name === "Grant application");
+assert.equal(d.tables.tasks.filter((t) => t.project_id === tpl.id).length, 6);
 const gp = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant", kind: "operations", status: "active", start_date: "2027-02-01" }, template_id: tpl.id });
-assert.equal(gp.body.tasks.length, 6);
+assert.equal(gp.body.tasks.length, 6); assert.equal(gp.body.template_id, tpl.id); assert.equal(gp.body.is_template, false);
 const [g0, g1, g2, g3] = gp.body.tasks;
 assert.deepEqual(g1.depends_on, [g0.id]); assert.deepEqual(g2.depends_on, [g0.id]); assert.deepEqual([...g3.depends_on].sort(), [g1.id, g2.id].sort(), "parallel steps join");
-// save a project's workflow as a template, with its dependencies
-const saved = await w(ben, { table: "workflow_templates", op: "insert", row: { name: "NEH grant workflow" }, from_project: gp.body.id });
-assert.equal(saved.body.steps.length, 6); assert.deepEqual(saved.body.steps[3].after_positions, [1, 2]); assert.equal(gp.body.tasks[0].due, undefined === 1 ? 0 : gp.body.tasks[0].due);
-assert.ok(String(gp.body.tasks.find((t) => t.description === "Submit").due).startsWith("2027-02-22") || new Date(gp.body.tasks.find((t) => t.description === "Submit").due).toISOString().startsWith("2027-02-22"));
-assert.equal((await w(jett, { table: "workflow_steps", op: "insert", row: { template_id: tpl.id, description: "x" } })).code, 403);
-const st = await w(stroud0, { table: "workflow_steps", op: "insert", row: { template_id: tpl.id, position: 9, description: "Thank-you note", skill: "writing", due_offset_days: 30 } });
-assert.equal(st.code, 200);
-assert.equal((await w(jett, { table: "workflow_steps", op: "delete", id: st.body.id })).code, 403);
-assert.equal((await w(stroud0, { table: "workflow_steps", op: "delete", id: st.body.id })).code, 200);
+assert.ok(String(new Date(gp.body.tasks.find((t) => t.description === "Submit").due).toISOString()).startsWith("2027-02-22"));
+assert.equal((await w(jett, { table: "projects", op: "insert", row: { name: "Sneaky", kind: "research" }, template_id: tpl.id })).body.tasks, undefined, "a suggestion doesn't copy a template");
+assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Bad", kind: "research" }, template_id: gp.body.id })).code, 400, "only templates can be started from");
+// save a project as a template: its tasks copied, due dates become offsets, nobody assigned
+const saved = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant workflow", kind: "operations", is_template: true }, from_project: gp.body.id });
+assert.equal(saved.body.status, "template"); assert.equal(saved.body.tasks.length, 6);
+assert.deepEqual([...saved.body.tasks[3].depends_on].sort(), [saved.body.tasks[1].id, saved.body.tasks[2].id].sort());
+assert.equal(saved.body.tasks[4].due_offset_days, 21); assert.equal(saved.body.tasks[4].due, null);
+// template steps are tasks on the template; only workflow editors touch them
+assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: tpl.id, description: "x" } })).code, 403);
+const st = await w(stroud0, { table: "tasks", op: "insert", row: { project_id: tpl.id, position: 9, description: "Thank-you note", skill: "writing", due_offset_days: 30, assignee_id: "elin_j" } });
+assert.equal(st.code, 200); assert.equal(st.body.assignee_id, null, "template steps aren't assigned");
+assert.equal((await w(stroud0, { table: "tasks", op: "update", id: st.body.id, patch: { depends_on: [g0.id], due_offset_days: 31 } })).body.due_offset_days, 31);
+assert.equal((await w(jett, { table: "tasks", op: "delete", id: st.body.id })).code, 403);
+assert.equal((await w(stroud0, { table: "tasks", op: "delete", id: st.body.id })).code, 200);
+// deleting a task drops it from others' prerequisites
+const tmp = (await w(ben, { table: "tasks", op: "insert", row: { project_id: gp.body.id, description: "tmp" } })).body;
+const dep = (await w(ben, { table: "tasks", op: "insert", row: { project_id: gp.body.id, description: "after tmp", depends_on: [tmp.id] } })).body;
+await w(ben, { table: "tasks", op: "delete", id: tmp.id });
+assert.deepEqual((await call(data, { cookie: ben })).body.tables.tasks.find((t) => t.id === dep.id).depends_on, []);
 // recurring templates: cron creates each cycle's project once, at the start of its lead window
 let made = await runRecurring(new Date("2027-01-01"));
 assert.deepEqual(made.map((m) => m.name), ["Annual conflict of interest statements 2027"]);
@@ -90,16 +105,18 @@ made = await runRecurring(new Date("2027-02-01"));
 assert.deepEqual(made.map((m) => m.name).sort(), ["Funder disclosure 2027", "Vermont biennial report 2027"]);
 assert.deepEqual((await runRecurring(new Date("2027-03-02"))).map((m) => m.name), ["Form 990 (annual return) 2027"]);
 assert.equal((await runRecurring(new Date("2028-02-15"))).some((m) => m.name.startsWith("Vermont biennial")), false, "biennial skips 2028");
-const coi = (await call(data, { cookie: ben })).body.tables.tasks.filter((t) => t.description === "Circulate the statement forms");
-assert.ok(coi.length && coi.every((t) => t.assignee_id === "stroud_b"), "default assignee");
-// task details: editors and the assignee can write them; they carry into saved templates
+const all1 = (await call(data, { cookie: ben })).body.tables;
+const coiP = all1.projects.find((p) => p.name === "Annual conflict of interest statements 2027");
+assert.equal(coiP.owner_id, "stroud_b"); assert.equal(coiP.is_template, false);
+const coi = all1.tasks.filter((t) => t.project_id === coiP.id);
+assert.ok(coi.length === 3 && coi.every((t) => t.assignee_id === "stroud_b" && t.due), "template lead gets the tasks, with due dates");
+// task details carry into saved templates
 const dt = gp.body.tasks[0];
 assert.equal((await w(ben, { table: "tasks", op: "update", id: dt.id, patch: { details: "Check the NEH guidelines PDF" } })).code, 200);
-const saved2 = await w(ben, { table: "workflow_templates", op: "insert", row: { name: "NEH grant workflow 2" }, from_project: gp.body.id });
-assert.equal(saved2.body.steps[0].details, "Check the NEH guidelines PDF");
+const saved2 = await w(ben, { table: "projects", op: "insert", row: { name: "NEH grant workflow 2", kind: "operations", is_template: true }, from_project: gp.body.id });
+assert.equal(saved2.body.tasks[0].details, "Check the NEH guidelines PDF");
 // whole project to its PI at creation
-const piP = await w(ben, { table: "projects", op: "insert", row: { name: "Second interview", kind: "research", status: "active", owner_id: "strah_h" },
-  template_id: d.tables.workflow_templates.find((t) => t.name === "Grant application").id, assign_all: true });
+const piP = await w(ben, { table: "projects", op: "insert", row: { name: "Second interview", kind: "research", status: "active", owner_id: "strah_h" }, template_id: tpl.id, assign_all: true });
 assert.ok(piP.body.tasks.every((t) => t.assignee_id === "strah_h"));
 // task status: only the project's PI and the assignee (Hunter is PI of "Second interview"; Stroud is an admin but neither)
 const sTask = piP.body.tasks[0];
@@ -118,17 +135,21 @@ const dec = piP.body.tasks[2];
 await w(ben, { table: "tasks", op: "update", id: dec.id, patch: { assignee_id: "elin_j" } });
 const decr = await w(jett, { table: "tasks", op: "update", id: dec.id, patch: { assignment: "declined", reason: "No time this month" } });
 assert.equal(decr.body.assignee_id, null); assert.equal(decr.body.declined_by, "elin_j");
-assert.ok((await call(data, { cookie: ben })).body.tables.messages !== undefined);
+const hunterNote = (await call(data, { cookie: ben })).body.tables.messages.find((m) => m.task_id === dec.id);
+assert.equal(hunterNote, undefined, "the decline note is private to Jett and the PI");
 assert.equal((await w(ben, { table: "tasks", op: "update", id: dec.id, patch: { assignee_id: "hoffer_b" } })).body.assignment, "accepted", "self-assign is accepted");
-// suggestions: anyone suggests and comments; only admins record the board's decision
-const sg = await w(jett, { table: "suggestions", op: "insert", row: { kind: "research", title: "Study town listservs", status: "adopted" } });
-assert.equal(sg.code, 200); assert.equal(sg.body.status, "open", "volunteer can't self-adopt"); assert.equal(sg.body.author_id, "elin_j");
-assert.equal((await w(ben, { table: "suggestion_comments", op: "insert", row: { suggestion_id: sg.body.id, body: "Good idea" } })).code, 200);
-assert.equal((await w(jett, { table: "suggestions", op: "update", id: sg.body.id, patch: { status: "adopted" } })).code, 403);
-assert.equal((await w(jett, { table: "suggestions", op: "update", id: sg.body.id, patch: { body: "Front Porch Forum" } })).code, 200, "author edits while open");
-assert.equal((await w(stroud0, { table: "suggestions", op: "update", id: sg.body.id, patch: { status: "adopted", decision_note: "Board, 17 Jan" } })).body.status, "adopted");
-assert.equal((await w(jett, { table: "suggestions", op: "update", id: sg.body.id, patch: { body: "x" } })).code, 403, "locked once decided");
-assert.ok((await call(data, { cookie: jett })).body.tables.suggestion_comments.length >= 1);
+// suggestions: comments are messages on the project; the board's decision is an admin's message plus a status change
+const sg = await w(jett, { table: "projects", op: "insert", row: { kind: "research", name: "Study town listservs" } });
+assert.equal((await w(ben, { table: "messages", op: "insert", row: { kind: "comment", project_id: sg.body.id, body: "Good idea", recipient_id: "elin_j" } })).body.recipient_id, null);
+assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "decision", project_id: sg.body.id, body: "Adopted" } })).code, 403);
+assert.equal((await w(stroud0, { table: "messages", op: "insert", row: { kind: "decision", project_id: sg.body.id, body: "Adopted, board 17 Jan" } })).code, 200);
+assert.equal((await w(stroud0, { table: "projects", op: "update", id: sg.body.id, patch: { status: "approved" } })).body.status, "approved");
+const jm = (await call(data, { cookie: jett })).body.tables.messages;
+assert.ok(jm.some((m) => m.kind === "comment" && m.project_id === sg.body.id) && jm.some((m) => m.kind === "decision"), "suggester sees comments and the decision");
+// comments need a project the commenter can see
+const hidden = all1.projects.find((p) => p.name === "Funder disclosure 2027");
+assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "comment", project_id: hidden.id, body: "hi" } })).code, 403);
+assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "comment", task_id: acc.id, body: "On it" } })).body.project_id, piP.body.id, "task comments are filed under the project");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;
@@ -143,8 +164,10 @@ assert.ok((await w(jett, { table: "messages", op: "update", id: msg.id, patch: {
 assert.equal((await w(jett, { table: "documents", op: "insert", row: { title: "t", storage_path: "x" } })).code, 403);
 // unknown tables / columns
 assert.equal((await w(ben, { table: "sessions", op: "insert", row: {} })).code, 400);
-const sneaky = (await w(ben, { table: "announcements", op: "insert", row: { title: "Hi", author_id: "elin_j", "id; drop table people": 1 } })).body;
-assert.equal(sneaky.author_id, "hoffer_b");
+const sneaky = (await w(ben, { table: "messages", op: "insert", row: { kind: "announcement", title: "Hi", body: "Welcome", sender_id: "elin_j", "id; drop table people": 1 } })).body;
+assert.equal(sneaky.sender_id, "hoffer_b");
+assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "announcement", title: "x", body: "x" } })).code, 403, "volunteers don't post announcements");
+assert.ok((await call(data, { cookie: jett })).body.tables.messages.some((m) => m.kind === "announcement"), "everyone reads announcements");
 // adding people: admins only; invite link signs the new person in; no admin escalation
 const addP = (cookie, body) => call(personApi, { method: "POST", cookie, body });
 assert.equal((await addP(jett, { person: { name: "Eve" } })).code, 403);
@@ -164,16 +187,18 @@ assert.equal(ed.body.person.access_level, "staff");
 // project visibility: jett (volunteer, not board) sees only projects he owns or has tasks on
 const jd = (await call(data, { cookie: jett })).body.tables;
 assert.ok(jd.projects.length >= 1 && jd.projects.length < 16, "volunteer sees a subset");
-assert.ok(jd.projects.every((p) => p.owner_id === "elin_j" || jd.tasks.some((t) => t.project_id === p.id && t.assignee_id === "elin_j")));
+assert.ok(jd.projects.every((p) => p.owner_id === "elin_j" || p.is_template || ["suggested", "not_adopted"].includes(p.status) || jd.tasks.some((t) => t.project_id === p.id && t.assignee_id === "elin_j")));
 assert.ok((await call(data, { cookie: ben })).body.tables.projects.length >= 17, "admin sees all");
 const addison = await addP(ben, { id: "wanner_a", person: { name: "Addison Wanner", email: "addison@test.org", access_level: "member" }, memberships: [{ body_id: "board", role: "Director", status: "active" }], skills: [], invite: true });
 const ac = (await call(verify, { query: { t: new URL(addison.body.invited.devLink).searchParams.get("t") } })).headers["set-cookie"].split(";")[0];
 assert.ok((await call(data, { cookie: ac })).body.tables.projects.length >= 17, "board members see all");
-// feedback: anyone sends, only admins read
-assert.equal((await w(jett, { table: "feedback", op: "insert", row: { body: "Tabs are confusing", page: "projects", person_id: "hoffer_b" } })).body.person_id, "elin_j");
-assert.equal((await call(data, { cookie: jett })).body.tables.feedback.length, 0);
-assert.equal((await call(data, { cookie: ben })).body.tables.feedback[0].body, "Tabs are confusing");
-assert.equal((await w(jett, { table: "feedback", op: "update", id: (await call(data, { cookie: ben })).body.tables.feedback[0].id, patch: { status: "x" } })).code, 403);
+// feedback: anyone sends, only admins read others'
+assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "feedback", title: "projects", body: "Tabs are confusing", status: "handled" } })).body.status, "new");
+const bm = (await call(data, { cookie: ben })).body.tables.messages.filter((m) => m.kind === "feedback");
+assert.equal(bm.at(-1).body, "Tabs are confusing");
+assert.equal((await call(data, { cookie: maya })).body.tables.messages.filter((m) => m.kind === "feedback").length, 0);
+assert.equal((await w(jett, { table: "messages", op: "update", id: bm.at(-1).id, patch: { status: "x" } })).code, 403);
+assert.equal((await w(ben, { table: "messages", op: "update", id: bm.at(-1).id, patch: { status: "handled" } })).body.status, "handled");
 // only the owner edits people; admins (Stroud) can't
 const stroud = await signIn("stroud@test");
 assert.equal((await addP(stroud, { person: { name: "Someone" } })).code, 403);

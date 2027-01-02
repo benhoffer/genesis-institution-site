@@ -39,6 +39,22 @@ export const isAdmin = (user) => ["owner", "admin"].includes(user?.access_level)
 export const isOwner = (user) => user?.access_level === "owner";
 export const can = (user, action) => action === "people.edit" ? isOwner(user) : isAdmin(user) || !!user?.caps?.has(action);
 
+// What the signed-in person can see. core: active board or staff (sees workflow templates);
+// all: admins, active board members and project.view_all holders (see every project).
+const inBodies = async (u, bodies) => (await q(`select 1 from memberships where person_id = $1 and body_id = any($2::text[]) and status = 'active'`, [u.id, bodies])).length > 0;
+export async function scope(u) {
+  const admin = isAdmin(u);
+  return { admin, core: admin || (await inBodies(u, ["board", "staff"])), all: admin || u.caps.has("project.view_all") || (await inBodies(u, ["board"])) };
+}
+export const SUGGESTION = ["suggested", "not_adopted"]; // suggestions are projects in these states; everyone sees them
+export async function canSeeProject(u, p, sc) {
+  if (!p) return false;
+  sc ||= await scope(u);
+  if (p.is_template) return sc.core;
+  if (sc.all || SUGGESTION.includes(p.status) || p.owner_id === u.id) return true;
+  return (await q(`select 1 from tasks where project_id = $1 and assignee_id = $2`, [p.id, u.id])).length > 0;
+}
+
 export async function requireUser(req, res) {
   const u = await currentUser(req);
   if (!u) { res.status(401).json({ error: "Not signed in" }); return null; }

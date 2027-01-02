@@ -1,75 +1,76 @@
-// POST {table, op: "insert"|"update", row | id+patch}: every write goes through here.
+// POST {table, op: "insert"|"update"|"delete", row | id+patch}: every write goes through here.
 // The rules below are the permission model; keep them in step with the capabilities table.
-import { q, requireUser, can, isAdmin, fail } from "./_lib.js";
+// Three tables: projects (groups of tasks; templates and suggestions are projects too), tasks, messages.
+import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION } from "./_lib.js";
 
-// per table: columns a client may set, who may insert, and what an update may touch
-// active member of the board or staff
-const inCore = async (u) => (await q(`select 1 from memberships where person_id = $1 and body_id in ('board', 'staff') and status = 'active'`, [u.id])).length > 0;
+const projectOf = async (id) => (id ? (await q(`select * from projects where id = $1`, [id]))[0] : null);
+const RECUR = ["repeat_years", "anchor_year", "due_month", "due_day", "lead_days"];
+const NO_RECUR = Object.fromEntries(RECUR.map((k) => [k, null]));
 
+// per table: columns a client may set, who may insert (returns forced values), what an update may touch, who may delete
 const RULES = {
-  announcements: {
-    cols: ["title", "body", "pinned"],
-    insert: (u) => can(u, "announcement.post") && { author_id: u.id },
-    update: (u) => can(u, "announcement.post") && ["title", "body", "pinned"],
-  },
   projects: {
-    cols: ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
-    // new projects: admins create; other active board and staff members propose (an admin approves)
-    insert: async (u, row) => can(u, "project.create") ? {} : can(u, "project.propose") && row.status === "proposed" && (await inCore(u)) && { owner_id: u.id },
-    update: (u) => can(u, "project.edit") && ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
+    cols: ["name", "kind", "status", "description", "owner_id", "start_date", "end_date", "is_template", ...RECUR],
+    insert: (u, row) => {
+      if (row.is_template) return can(u, "workflow.edit") && row.name?.trim() && { status: "template", created_by: u.id };
+      if (can(u, "project.create")) return { is_template: false, created_by: u.id, ...NO_RECUR };
+      // everyone else suggests: it goes to the board, with the suggester as prospective lead
+      return row.name?.trim() && ["research", "operations"].includes(row.kind) &&
+        { status: "suggested", owner_id: u.id, created_by: u.id, is_template: false, start_date: null, end_date: null, ...NO_RECUR };
+    },
+    update: (u, old) => old.is_template ? can(u, "workflow.edit") && ["name", "kind", "description", "owner_id", ...RECUR]
+      : can(u, "project.edit") ? ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"]
+      : old.status === "suggested" && old.created_by === u.id && ["name", "kind", "description"],   // the suggester edits until the board decides
+    remove: (u, old) => old.is_template ? can(u, "workflow.edit") : SUGGESTION.includes(old.status) && isAdmin(u),
   },
   tasks: {
-    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on", "details"],
-    insert: (u) => can(u, "task.create") && {},
+    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "due_offset_days", "position", "depends_on", "details"],
+    insert: async (u, row) => {
+      const p = await projectOf(row.project_id);
+      if (!p) return false;
+      return p.is_template ? can(u, "workflow.edit") && { assignee_id: null, status: "open", due: null } : can(u, "task.create") && { due_offset_days: null };
+    },
     // status: only the project's PI/responsible and the task's assignee; other fields: task.edit_any
     update: async (u, old) => {
-      const [p] = await q(`select owner_id from projects where id = $1`, [old.project_id]);
+      const p = await projectOf(old.project_id);
+      if (p?.is_template) return can(u, "workflow.edit") && ["description", "skill", "hours_per_week", "due_offset_days", "position", "depends_on", "details"];
       const pi = p && p.owner_id === u.id, assignee = old.assignee_id === u.id;
       const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "due", "position", "depends_on", "details"] : pi || assignee ? ["details"] : [];
       if (pi || (assignee && old.assignment !== "pending")) cols.push("status");
       if (assignee) cols.push("assignment");
       return cols.length > 0 && cols;
     },
+    remove: async (u, old) => ((await projectOf(old.project_id))?.is_template ? can(u, "workflow.edit") : can(u, "task.edit_any")),
+  },
+  messages: {
+    cols: ["kind", "recipient_id", "project_id", "task_id", "title", "body", "pinned"],
+    insert: async (u, row) => {
+      if (!row.body?.trim()) return false;
+      const base = { sender_id: u.id, recipient_id: null, project_id: null, task_id: null, pinned: false, status: null };
+      switch (row.kind || "note") {
+        case "note": return row.recipient_id && { ...base, kind: "note", recipient_id: row.recipient_id, title: null };
+        case "feedback": return { ...base, kind: "feedback", status: "new" };
+        case "announcement": return can(u, "announcement.post") && { ...base, kind: "announcement", pinned: !!row.pinned };
+        case "comment": case "decision": {
+          // on a project, or a task (filed under its project); decisions are the board's, recorded by an admin
+          const t = row.task_id ? (await q(`select project_id from tasks where id = $1`, [row.task_id]))[0] : null;
+          const p = await projectOf(t ? t.project_id : row.project_id);
+          if (!p || (row.task_id && !t) || !(await canSeeProject(u, p))) return false;
+          if (row.kind === "decision" && !isAdmin(u)) return false;
+          return { ...base, kind: row.kind, project_id: p.id, task_id: row.kind === "comment" && t ? row.task_id : null, title: null };
+        }
+        default: return false;
+      }
+    },
+    update: (u, old) => old.kind === "note" ? old.recipient_id === u.id && ["read_at"]
+      : old.kind === "feedback" ? isAdmin(u) && ["status"]
+      : old.kind === "announcement" ? can(u, "announcement.post") && ["title", "body", "pinned"] : false,
+    remove: (u) => isAdmin(u),
   },
   skill_vocabulary: {
     cols: ["skill", "description"], key: "skill",
     insert: (u) => can(u, "skill.add") && {},
     update: (u) => can(u, "people.edit") && ["description"],
-  },
-  suggestions: {
-    cols: ["kind", "title", "body", "status", "decision_note", "project_id"],
-    insert: (u, row) => row.title?.trim() && ["research", "operations"].includes(row.kind) && { author_id: u.id, status: "open", decision_note: null, project_id: null },
-    // the author can edit while it's open; admins record the board's decision
-    update: (u, old) => isAdmin(u) ? ["kind", "title", "body", "status", "decision_note", "project_id"] : old.author_id === u.id && old.status === "open" && ["kind", "title", "body"],
-    remove: (u) => isAdmin(u),
-  },
-  suggestion_comments: {
-    cols: ["suggestion_id", "body"],
-    insert: (u, row) => row.suggestion_id && row.body?.trim() && { author_id: u.id },
-    update: () => false,
-    remove: (u) => isAdmin(u),
-  },
-  messages: {
-    cols: ["recipient_id", "body"],
-    insert: (u, row) => row.recipient_id && row.body?.trim() && { sender_id: u.id },
-    update: (u, old) => old.recipient_id === u.id && ["read_at"],
-  },
-  feedback: {
-    cols: ["page", "body", "status"],
-    insert: (u, row) => row.body?.trim() && { person_id: u.id, status: "new" },
-    update: (u) => isAdmin(u) && ["status"],
-  },
-  workflow_templates: {
-    cols: ["name", "description", "repeat_years", "anchor_year", "due_month", "due_day", "lead_days", "default_assignee_id", "default_kind"],
-    insert: (u) => can(u, "workflow.edit") && {},
-    update: (u) => can(u, "workflow.edit") && ["name", "description", "repeat_years", "anchor_year", "due_month", "due_day", "lead_days", "default_assignee_id", "default_kind"],
-    remove: (u) => can(u, "workflow.edit"),
-  },
-  workflow_steps: {
-    cols: ["template_id", "position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions", "details"],
-    insert: (u) => can(u, "workflow.edit") && {},
-    update: (u) => can(u, "workflow.edit") && ["position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions", "details"],
-    remove: (u) => can(u, "workflow.edit"),
   },
   documents: {
     cols: ["title", "signer_ids", "status", "note"],
@@ -95,14 +96,14 @@ export default async function handler(req, res) {
     if (!forced) return fail(res, 403, "You don't have permission to do that");
     Object.assign(data, forced);
     if (table === "tasks") data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;
+    // a project started from a template, or saved as one: check the source before writing anything
+    const srcId = table !== "projects" ? null : data.is_template ? req.body.from_project : data.status === "suggested" ? null : req.body.template_id;
+    const from = await projectOf(srcId);
+    if (srcId && (!from || (data.is_template ? !(await canSeeProject(u, from)) : !from.is_template))) return fail(res, 400, "No such template or project");
+    if (from && !data.is_template) data.template_id = from.id;
     const cols = Object.keys(data);
     const [r] = await q(`insert into ${table} (${cols.join(", ")}) values (${cols.map((_, i) => "$" + (i + 1)).join(", ")}) returning *`, Object.values(data));
-    if (table === "projects" && req.body.template_id) {
-      await q(`update projects set template_id = $1 where id = $2`, [req.body.template_id, r.id]);
-      r.template_id = req.body.template_id;
-      r.tasks = await expandTemplate(r, req.body.template_id, req.body.assign_all && r.owner_id ? r.owner_id : null, u.id);
-    }
-    if (table === "workflow_templates" && req.body.from_project) r.steps = await saveAsTemplate(r.id, req.body.from_project);
+    if (from) r.tasks = await copyTasks(from, r, { assignee: !r.is_template && req.body.assign_all ? r.owner_id : null, actorId: u.id });
     return res.status(200).json(clean(table, r));
   }
   if (op === "update") {
@@ -123,9 +124,9 @@ export default async function handler(req, res) {
         if (patch.assignment === "accepted") data.assignment = "accepted";
         else if (patch.assignment === "declined") {
           Object.assign(data, { assignment: null, assignee_id: null, declined_by: u.id });
-          const [p] = await q(`select owner_id, name from projects where id = $1`, [old.project_id]);
-          if (p?.owner_id && p.owner_id !== u.id) await q(`insert into messages (sender_id, recipient_id, body) values ($1, $2, $3)`,
-            [u.id, p.owner_id, `I can't take "${old.description}" (${p.name}).${patch.reason ? " " + String(patch.reason).slice(0, 1000) : ""}`]);
+          const p = await projectOf(old.project_id);
+          if (p?.owner_id && p.owner_id !== u.id) await q(`insert into messages (kind, sender_id, recipient_id, project_id, task_id, body) values ('note', $1, $2, $3, $4, $5)`,
+            [u.id, p.owner_id, p.id, old.id, `I can't take "${old.description}" (${p.name}).${patch.reason ? " " + String(patch.reason).slice(0, 1000) : ""}`]);
         } else return fail(res, 400, "Answer must be accepted or declined");
       }
     }
@@ -135,46 +136,35 @@ export default async function handler(req, res) {
     return res.status(200).json(clean(table, r));
   }
   if (op === "delete") {
-    if (!rule.remove || !rule.remove(u)) return fail(res, 403, "You don't have permission to do that");
+    const [old] = await q(`select * from ${table} where ${key} = $1`, [id]);
+    if (!old) return fail(res, 404, "Not found");
+    if (!rule.remove || !(await rule.remove(u, old))) return fail(res, 403, "You don't have permission to do that");
     await q(`delete from ${table} where ${key} = $1`, [id]);
+    if (table === "tasks") await q(`update tasks set depends_on = array_remove(depends_on, $1::uuid) where $1::uuid = any(depends_on)`, [id]);
     return res.status(200).json({ ok: true });
   }
   fail(res, 400, "Unknown op");
 }
 
-// A project started from a template gets one task per step, in order, with the step's prerequisites
-// turned into task dependencies and due dates counted from the project start.
-export async function expandTemplate(project, templateId, defaultAssignee = null, actorId = null) {
-  const steps = await q(`select * from workflow_steps where template_id = $1 order by position`, [templateId]);
-  const start = project.start_date ? new Date(project.start_date) : new Date();
-  const ids = [], tasks = [];
-  for (const [i, s] of steps.entries()) {
-    const after = (s.after_positions || []).map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
-    const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
-    const [t] = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status, position, depends_on, details)
-      values ($1,$2,$3,$4,$5,'open',$6,$7,$8) returning *`, [project.id, s.description, s.skill, s.hours_per_week, due, i, after.map((j) => ids[j]), s.details]);
-    if (defaultAssignee) {
-      const a = defaultAssignee === actorId ? "accepted" : "pending";
-      await q(`update tasks set assignee_id = $1, assignment = $2 where id = $3`, [defaultAssignee, a, t.id]); Object.assign(t, { assignee_id: defaultAssignee, assignment: a });
-    }
-    ids.push(t.id); tasks.push(t);
+// Copy one project's tasks into another, keeping order, details and dependencies. This is both
+// "start a project from a template" (due dates counted from the project start) and "save a project
+// as a template" (due dates turned into days after the start; nobody assigned).
+export async function copyTasks(from, to, { assignee = null, actorId = null } = {}) {
+  const src = await q(`select * from tasks where project_id = $1 order by position, description`, [from.id]);
+  const day = (d) => new Date(String(d).length > 10 ? d : d + "T00:00:00Z").getTime();
+  const start = to.start_date ? day(to.start_date) : Date.now(), fromStart = from.start_date ? day(from.start_date) : null;
+  const ids = new Map(), out = [];
+  for (const [i, t] of src.entries()) {
+    const offset = to.is_template ? (fromStart != null && t.due ? Math.round((day(t.due) - fromStart) / 864e5) : t.due_offset_days) : null;
+    const due = !to.is_template && t.due_offset_days != null ? new Date(start + t.due_offset_days * 864e5).toISOString().slice(0, 10) : null;
+    const who = to.is_template ? null : assignee, asg = who ? (who === actorId ? "accepted" : "pending") : null;
+    const [n] = await q(`insert into tasks (project_id, description, skill, hours_per_week, status, position, details, due, due_offset_days, assignee_id, assignment)
+      values ($1,$2,$3,$4,'open',$5,$6,$7,$8,$9,$10) returning *`, [to.id, t.description, t.skill, t.hours_per_week, i, t.details, due, offset, who, asg]);
+    ids.set(t.id, n.id); out.push([t, n]);
   }
-  return tasks;
-}
-
-// Save a project's tasks, order and dependencies as a reusable template.
-async function saveAsTemplate(templateId, projectId) {
-  const [p] = await q(`select start_date from projects where id = $1`, [projectId]);
-  const tasks = await q(`select * from tasks where project_id = $1 order by position, description`, [projectId]);
-  const idx = new Map(tasks.map((t, i) => [t.id, i]));
-  const start = p?.start_date ? new Date(p.start_date) : null;
-  const steps = [];
-  for (const [i, t] of tasks.entries()) {
-    const offset = start && t.due ? Math.round((new Date(t.due) - start) / 864e5) : null;
-    const after = (t.depends_on || []).map((d) => idx.get(d)).filter((j) => j != null);
-    const [s] = await q(`insert into workflow_steps (template_id, position, description, skill, hours_per_week, due_offset_days, after_positions, details)
-      values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`, [templateId, i, t.description, t.skill, t.hours_per_week, offset, after, t.details]);
-    steps.push(s);
+  for (const [t, n] of out) {
+    const deps = (t.depends_on || []).map((d) => ids.get(d)).filter(Boolean);
+    if (deps.length) { await q(`update tasks set depends_on = $1 where id = $2`, [deps, n.id]); n.depends_on = deps; }
   }
-  return steps;
+  return out.map(([, n]) => n);
 }

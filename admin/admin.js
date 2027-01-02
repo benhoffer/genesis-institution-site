@@ -23,20 +23,29 @@ function demoDb(seed) {
       return { me, tables: structuredClone(T) };
     },
     insert: async (t, row, extra = {}) => {
-      const r = { id: uid(), created_at: new Date().toISOString(), ...row }; (T[t] ||= []).push(r);
-      if (t === "projects" && extra.template_id) {
-        const start = new Date();
-        const steps = T.workflow_steps.filter((s) => s.template_id === extra.template_id).sort((a, b) => a.position - b.position), ids = [];
-        r.tasks = steps.map((s, i) => {
-          const after = (s.after_positions || []).map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
-          const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
-          const task = { id: uid(), project_id: r.id, description: s.description, skill: s.skill, hours_per_week: s.hours_per_week, due, status: "open", position: i, depends_on: after.map((j) => ids[j]), details: s.details || null, assignee_id: extra.assign_all ? r.owner_id : null };
-          ids.push(task.id); T.tasks.push(task); return task;
+      const r = { id: uid(), created_at: new Date().toISOString(), ...row };
+      if (t === "messages") Object.assign(r, { kind: row.kind || "note", sender_id: me.id, status: row.kind === "feedback" ? "new" : null });
+      if (t === "projects") Object.assign(r, row.is_template ? { status: "template" } : { is_template: false }, { created_by: me.id });
+      (T[t] ||= []).push(r);
+      // the same copy the server does: start a project from a template, or save a project as one
+      const from = t === "projects" && T.projects.find((p) => p.id === (row.is_template ? extra.from_project : extra.template_id));
+      if (from) {
+        if (!r.is_template) r.template_id = from.id;
+        const src = T.tasks.filter((x) => x.project_id === from.id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)), ids = new Map();
+        const start = r.start_date ? new Date(r.start_date).getTime() : Date.now(), fromStart = from.start_date ? new Date(from.start_date).getTime() : null;
+        r.tasks = src.map((x, i) => {
+          const n = { id: uid(), project_id: r.id, description: x.description, skill: x.skill, hours_per_week: x.hours_per_week, status: "open", position: i, details: x.details || null,
+            due: !r.is_template && x.due_offset_days != null ? new Date(start + x.due_offset_days * 864e5).toISOString().slice(0, 10) : null,
+            due_offset_days: r.is_template ? (fromStart != null && x.due ? Math.round((new Date(x.due) - fromStart) / 864e5) : x.due_offset_days) : null,
+            assignee_id: !r.is_template && extra.assign_all ? r.owner_id : null, depends_on: [] };
+          n.assignment = n.assignee_id ? (n.assignee_id === me.id ? "accepted" : "pending") : null;
+          ids.set(x.id, n.id); T.tasks.push(n); return n;
         });
+        src.forEach((x, i) => (r.tasks[i].depends_on = (x.depends_on || []).map((d) => ids.get(d)).filter(Boolean)));
       }
       return structuredClone(r);
     },
-    remove: async (t, id) => { T[t] = (T[t] || []).filter((r) => r.id !== id); },
+    remove: async (t, id) => { T[t] = (T[t] || []).filter((r) => r.id !== id); if (t === "tasks") T.tasks.forEach((x) => (x.depends_on = (x.depends_on || []).filter((d) => d !== id))); },
     update: async (t, m, patch) => {
       (T[t] || []).filter((r) => match(r, m)).forEach((r) => {
         if (t === "tasks" && "assignee_id" in patch && patch.assignee_id !== r.assignee_id) patch = { ...patch, assignment: patch.assignee_id ? "pending" : null, declined_by: null };
@@ -132,7 +141,8 @@ function tab(name) {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === top));
   // Projects has three parts: the projects, suggestions, and (admins) workflow templates
   document.querySelectorAll(".subnav").forEach((n) => {
-    const parts = [["projects", "Projects"], ["suggestions", `Suggestions${(S.suggestions || []).filter((s) => s.status === "open").length ? ` (${S.suggestions.filter((s) => s.status === "open").length} open)` : ""}`], ...(can("workflow.edit") ? [["workflows", "Workflows"]] : [])];
+    const open = S.projects.filter((p) => p.status === "suggested").length;
+    const parts = [["projects", "Projects"], ["suggestions", `Suggestions${open ? ` (${open} open)` : ""}`], ...(can("workflow.edit") ? [["workflows", "Workflows"]] : [])];
     n.innerHTML = parts.map(([k, l]) => `<button class="chip${k === name ? " on" : ""}" data-sub="${k}">${l}</button>`).join("");
     n.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => tab(b.dataset.sub)));
   });
@@ -142,20 +152,22 @@ function tab(name) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 // tiered permissions: admins can do everything; other tiers get what `capabilities` lists
 const isAdmin = () => ["owner", "admin"].includes(me?.access_level);
-const inCore = () => S.memberships.some((m) => m.person_id === me?.id && ["board", "staff"].includes(m.body_id) && m.status === "active");
-const can = (act) => act === "people.edit" ? me?.access_level === "owner"
-  : act === "project.propose" && !isAdmin() && !inCore() ? false
-  : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
+const can = (act) => act === "people.edit" ? me?.access_level === "owner" : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
+// two primitives, people and tasks. A project groups tasks; a template is a project marked is_template;
+// a suggestion is a project the board hasn't taken up yet. Every communication is a message, told apart by kind.
+const templates = () => S.projects.filter((p) => p.is_template);
+const isSuggestion = (p) => ["suggested", "not_adopted"].includes(p.status);
+const msgs = (kind, pred = () => true) => S.messages.filter((m) => m.kind === kind && pred(m)).sort((a, b) => (a.created_at > b.created_at ? 1 : -1));
 const slug = (v) => v.trim().toLowerCase().replace(/\s+/g, "_");
 const cls = (v) => String(v || "").replace(/\W+/g, "_");
 const label = (v) => String(v || "").replace(/_/g, " ");
-const PROJECT_STATUSES = ["proposed", "idea", "scoped", "pitched", "funded", "active", "done", "declined"];
+const PROJECT_STATUSES = ["idea", "approved", "scoped", "pitched", "funded", "active", "done", "declined", "archived"];
 const opts = (vals) => vals.map((v) => `<option value="${esc(v)}">`).join("");
 function fillLists() {
   $("#dl-people").innerHTML = opts(S.people.map((p) => p.name));
   $("#dl-skills").innerHTML = opts(S.skill_vocabulary.map((v) => v.skill));
-  $("#dl-templates").innerHTML = opts((S.workflow_templates || []).map((t) => t.name));
-  $("#dl-status").innerHTML = opts([...new Set([...PROJECT_STATUSES, ...S.projects.map((p) => p.status)])]);
+  $("#dl-templates").innerHTML = opts(templates().map((t) => t.name));
+  $("#dl-status").innerHTML = opts([...new Set([...PROJECT_STATUSES, ...S.projects.filter((p) => !p.is_template && !isSuggestion(p)).map((p) => p.status)])]);
 }
 const byName = (n) => S.people.find((p) => p.name.toLowerCase() === n.trim().toLowerCase());
 const person = (id) => S.people.find((p) => p.id === id);
@@ -175,25 +187,25 @@ $("#login-form").onsubmit = async (e) => {
 // ---------- home ----------
 function renderHome() {
   $("#profile-nudge").hidden = profileDone();
-  const anns = [...S.announcements].sort((a, b) => (b.pinned - a.pinned) || (b.created_at > a.created_at ? 1 : -1));
-  $("#ann-list").innerHTML = anns.map((a) => `<div class="card${a.pinned ? " pinned" : ""}"><div class="meta">${a.pinned ? "PINNED · " : ""}${esc(nameOf(a.author_id))} · ${fmt(a.created_at)}</div><h3>${esc(a.title)}</h3><div>${esc(a.body).replace(/\n/g, "<br>")}</div></div>`).join("") || `<p class="muted">No announcements yet.</p>`;
+  const anns = msgs("announcement").sort((a, b) => (b.pinned - a.pinned) || (b.created_at > a.created_at ? 1 : -1));
+  $("#ann-list").innerHTML = anns.map((a) => `<div class="card${a.pinned ? " pinned" : ""}"><div class="meta">${a.pinned ? "PINNED · " : ""}${esc(nameOf(a.sender_id))} · ${fmt(a.created_at)}</div><h3>${esc(a.title)}</h3><div>${esc(a.body).replace(/\n/g, "<br>")}</div></div>`).join("") || `<p class="muted">No announcements yet.</p>`;
 
-  const inbox = S.messages.filter((m) => m.recipient_id === me.id).sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
+  const inbox = msgs("note", (m) => m.recipient_id === me.id).reverse();
   $("#inbox").innerHTML = inbox.map((m) => `<div class="card${m.read_at ? "" : " unread"}"><div class="meta">From ${esc(nameOf(m.sender_id))} · ${fmt(m.created_at)}</div><div>${esc(m.body).replace(/\n/g, "<br>")}</div><div><button class="small ghost" data-reply="${esc(m.sender_id)}">Reply</button></div></div>`).join("") || `<p class="muted">No notes.</p>`;
   $("#inbox").querySelectorAll("[data-reply]").forEach((b) => (b.onclick = () => openNote(b.dataset.reply)));
   const unread = inbox.filter((m) => !m.read_at);
   if (unread.length) { const now = new Date().toISOString(); unread.forEach((m) => { db.update("messages", { id: m.id }, { read_at: now }); m.read_at = now; }); }
 
-  const fb = S.feedback || [];
+  const fb = isAdmin() ? msgs("feedback").reverse() : [];
   $("#fb-admin").hidden = !isAdmin() || !fb.length;
-  $("#fb-list").innerHTML = fb.map((f) => `<div class="card${f.status === "new" ? " unread" : ""}"><div class="meta">${esc(nameOf(f.person_id))} · ${fmt(f.created_at)} · on ${esc(f.page || "")}</div>
+  $("#fb-list").innerHTML = fb.map((f) => `<div class="card${f.status === "new" ? " unread" : ""}"><div class="meta">${esc(nameOf(f.sender_id))} · ${fmt(f.created_at)} · on ${esc(f.title || "")}</div>
     <div>${esc(f.body).replace(/\n/g, "<br>")}</div>${f.status === "new" ? `<div><button class="small ghost" data-fbdone="${f.id}">Mark handled</button></div>` : `<div class="meta">${esc(f.status)}</div>`}</div>`).join("");
   $("#fb-list").querySelectorAll("[data-fbdone]").forEach((b) => (b.onclick = async () => {
-    await db.update("feedback", { id: b.dataset.fbdone }, { status: "handled" });
-    S.feedback.find((f) => f.id === b.dataset.fbdone).status = "handled"; renderHome();
+    await db.update("messages", { id: b.dataset.fbdone }, { status: "handled" });
+    S.messages.find((f) => f.id === b.dataset.fbdone).status = "handled"; renderHome();
   }));
 
-  const live = new Set(S.projects.filter((p) => p.status !== "archived").map((p) => p.id));
+  const live = new Set(S.projects.filter((p) => p.status !== "archived" && !p.is_template && !isSuggestion(p)).map((p) => p.id));
   const all = S.tasks.filter((t) => t.assignee_id === me.id && t.status !== "done" && live.has(t.project_id));
   const asks = all.filter((t) => t.assignment === "pending"), mine = all.filter((t) => t.assignment !== "pending");
   // blocked tasks stay off Home until their prerequisites are done (they still show on the project)
@@ -206,8 +218,10 @@ function renderHome() {
 
 $("#ann-form").onsubmit = async (e) => {
   e.preventDefault();
-  const r = await db.insert("announcements", { title: $("#ann-title").value, body: $("#ann-body").value, pinned: $("#ann-pin").checked, author_id: me.id });
-  S.announcements.push(r); e.target.reset(); renderHome();
+  try {
+    const r = await db.insert("messages", { kind: "announcement", title: $("#ann-title").value, body: $("#ann-body").value, pinned: $("#ann-pin").checked });
+    S.messages.push(r); e.target.reset(); renderHome();
+  } catch (x) { alert("Couldn't post: " + x.message); }
 };
 
 // ---------- projects ----------
@@ -283,20 +297,21 @@ function wireTaskSelects(root) {
   }));
 }
 function renderProjects() {
-  const kinds = ["all", ...new Set(["research", "operations", ...S.projects.map((p) => p.kind)])];
+  const projects = S.projects.filter((p) => !p.is_template && !isSuggestion(p));
+  const kinds = ["all", ...new Set(["research", "operations", ...projects.map((p) => p.kind)])];
   $("#proj-filters").innerHTML = kinds.map((k) => `<button class="chip${k === projFilter ? " on" : ""}" data-k="${k}">${k}</button>`).join("");
   $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
-  const archived = S.projects.filter((p) => p.status === "archived").length;
+  const archived = projects.filter((p) => p.status === "archived").length;
   $("#proj-filters").insertAdjacentHTML("beforeend", archived ? `<button class="chip${projFilter === "archived" ? " on" : ""}" data-k="archived">archived (${archived})</button>` : "");
   $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
-  const list = S.projects.filter((p) => projFilter === "archived" ? p.status === "archived" : p.status !== "archived" && (projFilter === "all" || p.kind === projFilter));
+  $("#proj-suggest").hidden = can("project.create");
+  const list = projects.filter((p) => projFilter === "archived" ? p.status === "archived" : p.status !== "archived" && (projFilter === "all" || p.kind === projFilter));
   $("#proj-list").innerHTML = list.map((p) => {
     const tasks = S.tasks.filter((t) => t.project_id === p.id);
     const hrs = tasks.filter((t) => t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
     const done = tasks.filter((t) => t.status === "done").length;
     return `<div class="card"><div class="meta">${esc(p.kind)} · ${leadLabel(p.kind)} ${esc(nameOf(p.owner_id))}${p.end_date ? ` · due ${fmt(String(p.end_date).slice(0, 10) + "T12:00")}` : ""}${tasks.length ? ` · ${done}/${tasks.length} done` : ""}${hrs ? ` · ${hrs} h/wk open` : ""}${p.cycle ? " · recurring" : ""}</div>
-      <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span>
-        ${p.status === "proposed" && can("project.edit") ? `<button class="small" data-approve="${p.id}">Approve</button>` : ""}</h3>
+      <h3>${esc(p.name)} <span class="pill ${cls(p.status)}">${esc(label(p.status))}</span></h3>
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
       ${can("project.edit") ? `<div class="leadrow"><label>${leadLabel(p.kind) === "PI" ? "PI" : leadLabel(p.kind) === "responsible" ? "Responsible" : "Lead"}
           <select data-lead="${p.id}"><option value="">nobody</option>${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}"${x.id === p.owner_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
@@ -325,91 +340,89 @@ function renderProjects() {
     const pr = S.projects.find((x) => x.id === b.dataset.savetpl);
     const name = prompt("Name for this workflow template:", pr.name); if (!name?.trim()) return;
     try {
-      const r = await db.insert("workflow_templates", { name: name.trim(), description: "From project: " + pr.name }, { from_project: pr.id });
-      const steps = r.steps || []; delete r.steps;
-      S.workflow_templates.push(r); S.workflow_steps.push(...steps); fillLists(); renderProjects();
+      const r = await db.insert("projects", { name: name.trim(), kind: pr.kind, description: "From project: " + pr.name, is_template: true }, { from_project: pr.id });
+      const steps = r.tasks || []; delete r.tasks;
+      S.projects.push(r); S.tasks.push(...steps); fillLists(); renderProjects();
       alert(`Saved "${r.name}" with ${steps.length} steps.`);
     } catch (x) { alert("Couldn't save: " + x.message); }
   }));
-  $("#proj-list").querySelectorAll("[data-approve]").forEach((b) => (b.onclick = async () => {
-    await db.update("projects", { id: b.dataset.approve }, { status: "idea" });
-    S.projects.find((p) => p.id === b.dataset.approve).status = "idea"; renderProjects();
-  }));
-  const full = can("project.create");
-  $("#proj-status").hidden = !full;
-  $("#proj-note").textContent = full ? "" : "Your project goes in as a proposal. An admin approves it before it joins the agenda.";
-  $("#proj-submit").textContent = full ? "Add project" : "Propose project";
 }
 const leadLabel = (kind) => kind === "research" ? "PI" : kind === "operations" ? "responsible" : "lead";
 // ---------- suggestions ----------
+// A suggestion is a project with status "suggested". Comments and the board's decision are messages on it.
+// Adopting it makes it a real project ("approved"), with the suggester as prospective PI.
 const SG_STATUS = { open: "open: goes to the next board meeting", adopted: "adopted", not_adopted: "not adopted" };
+const decisions = (p) => msgs("decision", (m) => m.project_id === p.id);
+const sgState = (p) => p.status === "suggested" ? "open" : p.status === "not_adopted" ? "not_adopted" : "adopted";
+const suggestionList = () => S.projects.filter((p) => !p.is_template && (isSuggestion(p) || decisions(p).length));
 function renderSuggestions() {
-  const all = S.suggestions || [], comments = S.suggestion_comments || [];
-  $("#sg-filters").innerHTML = Object.keys(SG_STATUS).map((k) => `<button class="chip${k === sgFilter ? " on" : ""}" data-sf="${k}">${label(k)} (${all.filter((s) => s.status === k).length})</button>`).join("");
+  const all = suggestionList();
+  $("#sg-filters").innerHTML = Object.keys(SG_STATUS).map((k) => `<button class="chip${k === sgFilter ? " on" : ""}" data-sf="${k}">${label(k)} (${all.filter((p) => sgState(p) === k).length})</button>`).join("");
   $("#sg-filters").querySelectorAll("[data-sf]").forEach((b) => (b.onclick = () => { sgFilter = b.dataset.sf; renderSuggestions(); }));
-  const list = all.filter((s) => s.status === sgFilter).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const list = all.filter((p) => sgState(p) === sgFilter).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   const admin = isAdmin();
-  $("#sg-list").innerHTML = list.map((s) => {
-    const cs = comments.filter((c) => c.suggestion_id === s.id).sort((a, b) => (a.created_at > b.created_at ? 1 : -1));
-    const proj = s.project_id && S.projects.find((p) => p.id === s.project_id);
-    return `<div class="card"><div class="meta">${esc(s.kind)} · suggested by ${esc(nameOf(s.author_id))} · ${fmt(s.created_at)}</div>
-      <h3>${esc(s.title)} <span class="pill ${s.status === "adopted" ? "active" : s.status === "open" ? "ready" : "pending"}">${esc(label(s.status))}</span></h3>
-      ${s.body ? `<div class="tdtext">${esc(s.body)}</div>` : ""}
-      ${s.decision_note ? `<div class="meta" style="margin-top:6px">Board: ${esc(s.decision_note)}</div>` : ""}
-      ${proj ? `<div class="meta">Project: ${esc(proj.name)}</div>` : ""}
-      <details class="ptasks"${cs.length ? "" : ""}><summary>${cs.length ? `${cs.length} comment${cs.length > 1 ? "s" : ""}` : "Comment"}</summary>
-        ${cs.map((c) => `<div class="sgc"><span class="meta">${esc(nameOf(c.author_id))} · ${fmt(c.created_at)}</span><div class="tdtext">${esc(c.body)}</div></div>`).join("")}
-        <form class="sgc-form" data-sgc="${s.id}"><textarea name="body" rows="2" placeholder="Add a comment" required></textarea><button class="small">Comment</button></form>
+  $("#sg-list").innerHTML = list.map((p) => {
+    const cs = msgs("comment", (m) => m.project_id === p.id), st = sgState(p), dec = decisions(p);
+    return `<div class="card"><div class="meta">${esc(p.kind)} · suggested by ${esc(nameOf(p.created_by || p.owner_id))} · ${fmt(p.created_at)}</div>
+      <h3>${esc(p.name)} <span class="pill ${st === "adopted" ? "active" : st === "open" ? "ready" : "pending"}">${esc(label(st))}</span></h3>
+      ${p.description ? `<div class="tdtext">${esc(p.description)}</div>` : ""}
+      ${dec.map((m) => `<div class="meta" style="margin-top:6px">Board (${fmt(m.created_at)}): ${esc(m.body)}</div>`).join("")}
+      ${st === "adopted" ? `<div class="meta">Now a project: ${esc(label(p.status))} · ${leadLabel(p.kind)} ${esc(nameOf(p.owner_id))}</div>` : ""}
+      <details class="ptasks"><summary>${cs.length ? `${cs.length} comment${cs.length > 1 ? "s" : ""}` : "Comment"}</summary>
+        ${cs.map((c) => `<div class="sgc"><span class="meta">${esc(nameOf(c.sender_id))} · ${fmt(c.created_at)}</span><div class="tdtext">${esc(c.body)}</div></div>`).join("")}
+        <form class="sgc-form" data-sgc="${p.id}"><textarea name="body" rows="2" placeholder="Add a comment" required></textarea><button class="small">Comment</button></form>
       </details>
-      ${admin ? `<form class="sg-decide" data-sgd="${s.id}"><select name="status">${Object.keys(SG_STATUS).map((k) => `<option value="${k}"${k === s.status ? " selected" : ""}>${esc(SG_STATUS[k])}</option>`).join("")}</select>
-        <input name="note" placeholder="Board decision: date, reason" value="${esc(s.decision_note || "")}" /><button class="small">Record</button>
-        ${s.status === "adopted" && !s.project_id ? `<button type="button" class="small ghost" data-sgproj="${s.id}">Create the project</button>` : ""}</form>` : ""}
+      ${admin ? `<form class="sg-decide" data-sgd="${p.id}"><select name="status">${Object.keys(SG_STATUS).map((k) => `<option value="${k}"${k === st ? " selected" : ""}>${esc(SG_STATUS[k])}</option>`).join("")}</select>
+        <input name="note" placeholder="Board decision: date, reason" /><button class="small">Record</button></form>` : ""}
     </div>`;
   }).join("") || `<p class="muted">None ${sgFilter === "open" ? "open right now" : label(sgFilter)}.</p>`;
   $("#sg-list").querySelectorAll("form[data-sgc]").forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault();
-    try { (S.suggestion_comments ||= []).push({ author_id: me.id, ...(await db.insert("suggestion_comments", { suggestion_id: f.dataset.sgc, body: f.body.value.trim() })) }); renderSuggestions();
+    try { S.messages.push(await db.insert("messages", { kind: "comment", project_id: f.dataset.sgc, body: f.body.value.trim() })); renderSuggestions();
       $(`form[data-sgc="${f.dataset.sgc}"]`)?.closest("details")?.setAttribute("open", ""); }
     catch (x) { alert("Couldn't comment: " + x.message); }
   }));
   $("#sg-list").querySelectorAll("form[data-sgd]").forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault();
-    const patch = { status: f.status.value, decision_note: f.note.value.trim() || null };
-    try { await db.update("suggestions", { id: f.dataset.sgd }, patch); Object.assign(S.suggestions.find((s) => s.id === f.dataset.sgd), patch); renderSuggestions(); }
-    catch (x) { alert("Couldn't record: " + x.message); }
-  }));
-  $("#sg-list").querySelectorAll("[data-sgproj]").forEach((b) => (b.onclick = async () => {
-    const s = S.suggestions.find((x) => x.id === b.dataset.sgproj);
+    const p = S.projects.find((x) => x.id === f.dataset.sgd), want = f.status.value, note = f.note.value.trim();
+    // adopting a suggestion approves it as a project; an already-adopted project keeps its status
+    const status = want === "open" ? "suggested" : want === "not_adopted" ? "not_adopted" : isSuggestion(p) ? "approved" : p.status;
+    if (status === p.status && !note) return;
     try {
-      const p = await db.insert("projects", { name: s.title, kind: s.kind, status: "approved", description: s.body, owner_id: s.author_id || me.id });
-      await db.update("suggestions", { id: s.id }, { project_id: p.id }); s.project_id = p.id; S.projects.push(p); fillLists(); renderSuggestions();
-    } catch (x) { alert("Couldn't create: " + x.message); }
+      S.messages.push(await db.insert("messages", { kind: "decision", project_id: p.id, body: note || SG_STATUS[want] }));
+      if (status !== p.status) { await db.update("projects", { id: p.id }, { status }); p.status = status; }
+      fillLists(); tab("suggestions");
+    } catch (x) { alert("Couldn't record: " + x.message); }
   }));
 }
+$("#proj-suggest a").onclick = (e) => { e.preventDefault(); tab("suggestions"); };
 $("#sg-form").onsubmit = async (e) => {
   e.preventDefault();
   try {
-    const r = await db.insert("suggestions", { kind: $("#sg-kind").value, title: $("#sg-title").value.trim(), body: $("#sg-body").value.trim() || null });
-    (S.suggestions ||= []).push({ status: "open", author_id: me.id, ...r });
-    e.target.reset(); sgFilter = "open"; renderSuggestions(); $("#sg-msg").textContent = "Added. It goes to the next board meeting.";
+    const r = await db.insert("projects", { kind: $("#sg-kind").value, name: $("#sg-title").value.trim(), description: $("#sg-body").value.trim() || null, status: "suggested", owner_id: me.id });
+    S.projects.push({ created_by: me.id, ...r });
+    e.target.reset(); sgFilter = "open"; tab("suggestions"); $("#sg-msg").textContent = "Added. It goes to the next board meeting.";
   } catch (x) { $("#sg-msg").textContent = "Couldn't add: " + x.message; }
 };
 $("#sg-copy").onclick = async () => {
-  const open = (S.suggestions || []).filter((s) => s.status === "open").sort((a, b) => a.kind.localeCompare(b.kind) || (a.created_at > b.created_at ? 1 : -1));
-  const md = `## Project suggestions for the board (${open.length})\n\n` + open.map((s) => {
-    const cs = (S.suggestion_comments || []).filter((c) => c.suggestion_id === s.id);
-    return `### ${s.title} (${s.kind})\nSuggested by ${nameOf(s.author_id)}, ${fmt(s.created_at)}\n\n${s.body || ""}${cs.length ? "\n\nComments:\n" + cs.map((c) => `- ${nameOf(c.author_id)}: ${c.body.replace(/\n/g, " ")}`).join("\n") : ""}`;
+  const open = S.projects.filter((p) => p.status === "suggested").sort((a, b) => a.kind.localeCompare(b.kind) || (a.created_at > b.created_at ? 1 : -1));
+  const md = `## Project suggestions for the board (${open.length})\n\n` + open.map((p) => {
+    const cs = msgs("comment", (m) => m.project_id === p.id);
+    return `### ${p.name} (${p.kind})\nSuggested by ${nameOf(p.created_by || p.owner_id)}, ${fmt(p.created_at)}\n\n${p.description || ""}${cs.length ? "\n\nComments:\n" + cs.map((c) => `- ${nameOf(c.sender_id)}: ${c.body.replace(/\n/g, " ")}`).join("\n") : ""}`;
   }).join("\n\n");
   await navigator.clipboard.writeText(md); $("#sg-copy").textContent = "Copied"; setTimeout(() => ($("#sg-copy").textContent = "Copy open list for the board packet"), 1500);
 };
 
+// ---------- workflow templates ----------
+// A template is a project marked is_template; its tasks are the steps, with due dates as days after the start.
+// Recurring templates create a project each cycle, led by the template's lead, who gets its tasks.
 function renderTemplates() {
   if (!can("workflow.edit")) return;
-  const tpls = [...(S.workflow_templates || [])].sort((a, b) => a.name.localeCompare(b.name));
+  const tpls = templates().sort((a, b) => a.name.localeCompare(b.name));
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   $("#tpl-list").innerHTML = tpls.map((t) => {
-    const steps = (S.workflow_steps || []).filter((s) => s.template_id === t.id).sort((a, b) => a.position - b.position);
-    const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-    const rec = t.repeat_years ? `Repeats ${t.repeat_years === 1 ? "every year" : `every ${t.repeat_years} years`}${t.anchor_year && t.repeat_years > 1 ? ` (from ${t.anchor_year})` : ""} · due ${MONTHS[t.due_month - 1]} ${t.due_day} · starts ${t.lead_days ?? 60} days before${t.default_assignee_id ? " · assigned to " + nameOf(t.default_assignee_id) : ""}` : "One-off: used when you create a project";
+    const steps = projTasks(t.id);
+    const rec = t.repeat_years ? `Repeats ${t.repeat_years === 1 ? "every year" : `every ${t.repeat_years} years`}${t.anchor_year && t.repeat_years > 1 ? ` (from ${t.anchor_year})` : ""} · due ${MONTHS[t.due_month - 1]} ${t.due_day} · starts ${t.lead_days ?? 60} days before${t.owner_id ? " · goes to " + nameOf(t.owner_id) : ""}` : "One-off: used when you create a project";
     return `<div class="card"><h3>${esc(t.name)}</h3>${t.description ? `<div class="muted">${esc(t.description)}</div>` : ""}
       <div class="meta">${esc(rec)} <button class="small ghost" data-rec="${t.id}">${t.repeat_years ? "Change schedule" : "Make recurring"}</button></div>
       <form class="rec-form" data-recform="${t.id}" hidden>
@@ -418,12 +431,11 @@ function renderTemplates() {
         <label>Day<input name="day" type="number" min="1" max="31" value="${t.due_day ?? ""}" /></label>
         <label>Start days before<input name="lead" type="number" min="0" max="365" value="${t.lead_days ?? 60}" /></label>
         <label>First year (for every 2 years)<input name="anchor" type="number" min="2026" max="2100" value="${t.anchor_year ?? ""}" /></label>
-        <label>Assign tasks to<input name="assignee" list="dl-people" value="${esc(t.default_assignee_id ? nameOf(t.default_assignee_id) : "")}" /></label>
+        <label>Responsible (gets the tasks)<input name="assignee" list="dl-people" value="${esc(t.owner_id ? nameOf(t.owner_id) : "")}" /></label>
         <button class="small">Save schedule</button><span class="field-err" aria-live="polite"></span>
       </form>
       <div>${steps.map((s, i) => `<div class="step"><span class="n">${i + 1}</span><span>${esc(s.description)}</span>
-        <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`,
-          s.after_positions?.length ? `after ${s.after_positions.map((p) => steps.findIndex((x) => x.position === p) + 1).join(", ")}` : ""].filter(Boolean).join(" · ")}</span>
+        <span class="muted">${[s.skill, s.due_offset_days != null && `day ${s.due_offset_days}`, deps(s).length ? `after ${deps(s).map(taskNo).join(", ")}` : ""].filter(Boolean).join(" · ")}</span>
         <button data-rmstep="${s.id}" aria-label="Delete step">×</button></div>`).join("") || `<p class="muted">No steps yet.</p>`}</div>
       <form class="step-form" data-tpl="${t.id}"><input name="description" placeholder="New step" required />
         <input name="skill" list="dl-skills" placeholder="Skill" /><input name="offset" type="number" min="0" placeholder="Day" title="Days after the project starts" />
@@ -439,38 +451,38 @@ function renderTemplates() {
     const who = f.assignee.value.trim() ? byName(f.assignee.value) : null;
     if (f.assignee.value.trim() && !who) { err.textContent = `"${f.assignee.value}" isn't in the directory.`; return; }
     const patch = { repeat_years: every, due_month: every ? month : null, due_day: every ? day : null, lead_days: +f.lead.value || 60,
-      anchor_year: f.anchor.value ? +f.anchor.value : null, default_assignee_id: who?.id || null };
-    try { await db.update("workflow_templates", { id: f.dataset.recform }, patch); Object.assign(S.workflow_templates.find((t) => t.id === f.dataset.recform), patch); renderTemplates(); }
+      anchor_year: f.anchor.value ? +f.anchor.value : null, owner_id: who?.id || null };
+    try { await db.update("projects", { id: f.dataset.recform }, patch); Object.assign(S.projects.find((t) => t.id === f.dataset.recform), patch); renderTemplates(); }
     catch (x) { err.textContent = "Couldn't save: " + x.message; }
   }));
   $("#tpl-list").querySelectorAll("[data-rmstep]").forEach((b) => (b.onclick = async () => {
-    await db.remove("workflow_steps", b.dataset.rmstep);
-    S.workflow_steps = S.workflow_steps.filter((s) => s.id !== b.dataset.rmstep); renderTemplates();
+    const id = b.dataset.rmstep;
+    try { await db.remove("tasks", id); S.tasks = S.tasks.filter((t) => t.id !== id); S.tasks.forEach((t) => (t.depends_on = (t.depends_on || []).filter((d) => d !== id))); renderTemplates(); }
+    catch (x) { alert("Couldn't delete: " + x.message); }
   }));
   $("#tpl-list").querySelectorAll("form[data-tpl]").forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault(); const err = f.querySelector(".field-err");
     const skill = f.skill.value.trim() ? slug(f.skill.value).replace(/_/g, "-") : null;
     if (skill && !S.skill_vocabulary.some((v) => v.skill === skill)) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
-    const tsteps = (S.workflow_steps || []).filter((s) => s.template_id === f.dataset.tpl).sort((a, b) => a.position - b.position);
-    const pos = Math.max(-1, ...tsteps.map((s) => s.position)) + 1, raw = f.after.value.trim();
-    let after_positions = [];
+    const steps = projTasks(f.dataset.tpl), raw = f.after.value.trim();
+    let depends_on = [];
     if (raw && !/^(0|none|-)$/i.test(raw)) {
       const nums = raw.split(/[\s,]+/).map(Number);
-      if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > tsteps.length)) { err.textContent = `"After" must be step numbers between 1 and ${tsteps.length}.`; return; }
-      after_positions = nums.map((n) => tsteps[n - 1].position);
+      if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > steps.length)) { err.textContent = `"After" must be step numbers between 1 and ${steps.length}.`; return; }
+      depends_on = nums.map((n) => steps[n - 1].id);
     }
     try {
-      const r = await db.insert("workflow_steps", { template_id: f.dataset.tpl, position: pos, description: f.description.value.trim(), skill,
-        due_offset_days: f.offset.value === "" ? null : +f.offset.value, after_positions });
-      (S.workflow_steps ||= []).push(r); renderTemplates();
+      const r = await db.insert("tasks", { project_id: f.dataset.tpl, position: Math.max(-1, ...steps.map((s) => s.position ?? 0)) + 1, description: f.description.value.trim(), skill,
+        due_offset_days: f.offset.value === "" ? null : +f.offset.value, depends_on, status: "open" });
+      S.tasks.push(r); renderTemplates();
     } catch (x) { err.textContent = "Couldn't add: " + x.message; }
   }));
 }
 $("#tpl-form").onsubmit = async (e) => {
   e.preventDefault();
   try {
-    const r = await db.insert("workflow_templates", { name: $("#tpl-name").value.trim(), description: $("#tpl-desc").value.trim() || null });
-    (S.workflow_templates ||= []).push(r); e.target.reset(); fillLists(); renderTemplates();
+    const r = await db.insert("projects", { name: $("#tpl-name").value.trim(), description: $("#tpl-desc").value.trim() || null, kind: "operations", is_template: true });
+    S.projects.push(r); e.target.reset(); fillLists(); renderTemplates();
   } catch (x) { alert("Couldn't add template: " + x.message); }
 };
 
@@ -526,14 +538,14 @@ async function addTask(e) {
 }
 $("#proj-form").onsubmit = async (e) => {
   e.preventDefault();
-  const status = can("project.create") ? (slug($("#proj-status").value) || "idea") : "proposed";
+  const status = slug($("#proj-status").value) || "idea";
   const tname = $("#proj-template").value.trim();
-  const tpl = tname ? (S.workflow_templates || []).find((t) => t.name.toLowerCase() === tname.toLowerCase()) : null;
+  const tpl = tname ? templates().find((t) => t.name.toLowerCase() === tname.toLowerCase()) : null;
   if (tname && !tpl) { $("#proj-note").textContent = `No workflow template called "${tname}". Pick one from the list or leave it blank.`; return; }
-  const leadName = can("project.create") ? $("#proj-lead").value.trim() : "";
+  const leadName = $("#proj-lead").value.trim();
   const lead = leadName ? byName(leadName) : me;
   if (!lead) { $("#proj-note").textContent = `"${leadName}" isn't in the directory. Pick a name from the list.`; return; }
-  const assignAll = can("project.create") && $("#proj-assignall").checked;
+  const assignAll = $("#proj-assignall").checked;
   try {
     const r = await db.insert("projects", { name: $("#proj-name").value, kind: slug($("#proj-kind").value) || "research", status, description: $("#proj-desc").value, owner_id: lead.id,
       start_date: tpl ? new Date().toISOString().slice(0, 10) : null }, tpl ? { template_id: tpl.id, assign_all: assignAll } : {});
@@ -750,8 +762,8 @@ $("#fb-form").onsubmit = async (e) => {
   const body = $("#fb-body").value.trim();
   if (!body) { $("#fb-msg").textContent = "Write something first."; return; }
   try {
-    const r = await db.insert("feedback", { body, page: location.hash.slice(1) || "home" });
-    if (isAdmin()) (S.feedback ||= []).unshift(r);
+    const r = await db.insert("messages", { kind: "feedback", body, title: location.hash.slice(1) || "home" });
+    S.messages.push(r);
     $("#fb-dialog").close(); if (location.hash === "#home" || !location.hash) renderHome();
   } catch (x) { $("#fb-msg").textContent = "Couldn't send: " + x.message; }
 };
@@ -766,7 +778,7 @@ $("#note-send").onclick = async (e) => {
   const body = $("#note-body").value.trim();
   if (!body) { $("#note-msg").textContent = "Write something first."; $("#note-msg").className = "err"; return; }
   try {
-    const r = await db.insert("messages", { sender_id: me.id, recipient_id: noteTo, body });
+    const r = await db.insert("messages", { kind: "note", recipient_id: noteTo, body });
     S.messages.push(r); $("#note-dialog").close();
   } catch (err) { $("#note-msg").textContent = "Couldn't send: " + err.message; $("#note-msg").className = "err"; }
 };
