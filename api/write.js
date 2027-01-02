@@ -20,9 +20,10 @@ const RULES = {
     // status: only the project's PI/responsible and the task's assignee; other fields: task.edit_any
     update: async (u, old) => {
       const [p] = await q(`select owner_id from projects where id = $1`, [old.project_id]);
-      const mine = old.assignee_id === u.id || (p && p.owner_id === u.id);
-      const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "due", "position", "depends_on", "details"] : mine ? ["details"] : [];
-      if (mine) cols.push("status");
+      const pi = p && p.owner_id === u.id, assignee = old.assignee_id === u.id;
+      const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "due", "position", "depends_on", "details"] : pi || assignee ? ["details"] : [];
+      if (pi || (assignee && old.assignment !== "pending")) cols.push("status");
+      if (assignee) cols.push("assignment");
       return cols.length > 0 && cols;
     },
   },
@@ -76,12 +77,13 @@ export default async function handler(req, res) {
     const forced = rule.insert(u, data);
     if (!forced) return fail(res, 403, "You don't have permission to do that");
     Object.assign(data, forced);
+    if (table === "tasks") data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;
     const cols = Object.keys(data);
     const [r] = await q(`insert into ${table} (${cols.join(", ")}) values (${cols.map((_, i) => "$" + (i + 1)).join(", ")}) returning *`, Object.values(data));
     if (table === "projects" && req.body.template_id) {
       await q(`update projects set template_id = $1 where id = $2`, [req.body.template_id, r.id]);
       r.template_id = req.body.template_id;
-      r.tasks = await expandTemplate(r, req.body.template_id, req.body.assign_all && r.owner_id ? r.owner_id : null);
+      r.tasks = await expandTemplate(r, req.body.template_id, req.body.assign_all && r.owner_id ? r.owner_id : null, u.id);
     }
     if (table === "workflow_templates" && req.body.from_project) r.steps = await saveAsTemplate(r.id, req.body.from_project);
     return res.status(200).json(clean(table, r));
@@ -93,6 +95,23 @@ export default async function handler(req, res) {
     if (!allowed) return fail(res, 403, "You don't have permission to do that");
     const data = pick(patch, allowed);
     if ("read_at" in data) data.read_at = new Date().toISOString();
+    if (table === "tasks") {
+      // a new assignee has to accept; assigning yourself counts as accepting
+      if ("assignee_id" in data && data.assignee_id !== old.assignee_id) {
+        data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;
+        data.declined_by = null;
+      }
+      if ("assignment" in patch) {
+        if (old.assignee_id !== u.id) return fail(res, 403, "Only the person it's assigned to can accept or decline");
+        if (patch.assignment === "accepted") data.assignment = "accepted";
+        else if (patch.assignment === "declined") {
+          Object.assign(data, { assignment: null, assignee_id: null, declined_by: u.id });
+          const [p] = await q(`select owner_id, name from projects where id = $1`, [old.project_id]);
+          if (p?.owner_id && p.owner_id !== u.id) await q(`insert into messages (sender_id, recipient_id, body) values ($1, $2, $3)`,
+            [u.id, p.owner_id, `I can't take "${old.description}" (${p.name}).${patch.reason ? " " + String(patch.reason).slice(0, 1000) : ""}`]);
+        } else return fail(res, 400, "Answer must be accepted or declined");
+      }
+    }
     const cols = Object.keys(data);
     if (!cols.length) return fail(res, 403, "You can't change those fields");
     const [r] = await q(`update ${table} set ${cols.map((c, i) => `${c} = $${i + 1}`).join(", ")} where ${key} = $${cols.length + 1} returning *`, [...Object.values(data), id]);
@@ -108,7 +127,7 @@ export default async function handler(req, res) {
 
 // A project started from a template gets one task per step, in order, with the step's prerequisites
 // turned into task dependencies and due dates counted from the project start.
-export async function expandTemplate(project, templateId, defaultAssignee = null) {
+export async function expandTemplate(project, templateId, defaultAssignee = null, actorId = null) {
   const steps = await q(`select * from workflow_steps where template_id = $1 order by position`, [templateId]);
   const start = project.start_date ? new Date(project.start_date) : new Date();
   const ids = [], tasks = [];
@@ -117,7 +136,10 @@ export async function expandTemplate(project, templateId, defaultAssignee = null
     const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
     const [t] = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status, position, depends_on, details)
       values ($1,$2,$3,$4,$5,'open',$6,$7,$8) returning *`, [project.id, s.description, s.skill, s.hours_per_week, due, i, after.map((j) => ids[j]), s.details]);
-    if (defaultAssignee) { await q(`update tasks set assignee_id = $1 where id = $2`, [defaultAssignee, t.id]); t.assignee_id = defaultAssignee; }
+    if (defaultAssignee) {
+      const a = defaultAssignee === actorId ? "accepted" : "pending";
+      await q(`update tasks set assignee_id = $1, assignment = $2 where id = $3`, [defaultAssignee, a, t.id]); Object.assign(t, { assignee_id: defaultAssignee, assignment: a });
+    }
     ids.push(t.id); tasks.push(t);
   }
   return tasks;

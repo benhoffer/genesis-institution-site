@@ -16,6 +16,7 @@ export default async function handler(req, res) {
   if (bad) return fail(res, 400, `"${bad.skill}" isn't on the skills list. Pick it from the list or choose "Add new skill".`);
   await q(`update people set hours_per_week = $1, availability_notes = $2, notes = $3, profile_completed_at = coalesce(profile_completed_at, now()) where id = $4`,
     [hours, availability_notes || null, notes || null, u.id]);
+  await q(`update memberships set status = 'active' where person_id = $1 and body_id = 'volunteers'`, [u.id]);
   await q(`delete from skills where person_id = $1`, [u.id]);
   for (const s of skills) {
     const skill = String(s.skill || "").trim().toLowerCase().replace(/[\s_]+/g, "-").slice(0, 60);

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/admin.css?v=12" />
+  <link rel="stylesheet" href="/admin/admin.css?v=13" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
 </head>
 <body>
@@ -17,6 +17,7 @@
     <nav id="tabs" hidden>
       <button data-tab="home">Home</button>
       <button data-tab="projects">Projects</button>
+      <button data-tab="workflows" data-cap="workflow.edit" hidden>Workflows</button>
       <button data-tab="people">People</button>
       <button data-tab="paperwork">Paperwork</button>
     </nav>
@@ -106,8 +107,10 @@
         <button type="submit" id="proj-submit">Add project</button>
       </form>
       <div id="proj-list"></div>
-      <div data-cap="workflow.edit" hidden>
-        <h2 style="margin-top:32px">Workflow templates</h2>
+    </section>
+
+    <section id="view-workflows" class="view" hidden>
+      <h2>Workflow templates</h2>
         <p class="muted">Reusable step lists. Pick one when creating a project and its steps become tasks, with due dates counted from the start.</p>
         <div id="tpl-list"></div>
         <form id="tpl-form" class="card two">
@@ -115,7 +118,6 @@
           <input id="tpl-desc" placeholder="What it's for" />
           <button type="submit" style="grid-column:1/-1">Add template</button>
         </form>
-      </div>
     </section>
 
     <section id="view-people" class="view" hidden>
@@ -195,6 +197,6 @@
   </dialog>
 
   <script>if (["localhost","127.0.0.1"].includes(location.hostname)) document.write('<script src="/admin/demo-data.js"><\/script>')</script>
-  <script type="module" src="/admin/admin.js?v=16"></script>
+  <script type="module" src="/admin/admin.js?v=17"></script>
 </body>
 </html>

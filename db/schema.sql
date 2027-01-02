@@ -53,7 +53,9 @@ create table tasks (
   due date,
   position int not null default 0,
   depends_on uuid[] not null default '{}',  -- task ids that must be done first
-  details text                              -- what the task involves, links, notes
+  details text,                             -- what the task involves, links, notes
+  assignment text,                          -- pending (assignee hasn't answered) | accepted
+  declined_by text references people(id) on delete set null
 );
 create table announcements (
   id uuid primary key default gen_random_uuid(),

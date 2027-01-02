@@ -140,3 +140,7 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .leadrow select { font: 13px var(--sans); padding: 3px 6px; width: auto; }
 
 .tstat { font: 13px var(--sans); white-space: nowrap; }
+
+.ptasks { margin-top: 8px; }
+.ptasks > summary { cursor: pointer; font: 13px var(--sans); color: var(--ink-soft); padding: 4px 0; }
+.ptasks[open] > summary { margin-bottom: 4px; }

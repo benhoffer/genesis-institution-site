@@ -41,9 +41,10 @@ export default async function handler(req, res) {
   // replace memberships and skills with what the form sent
   const bodies = (await q(`select id from bodies`)).map((r) => r.id);
   await q(`delete from memberships where person_id = $1`, [pid]);
+  const [done] = await q(`select profile_completed_at from people where id = $1`, [pid]);
   for (const m of memberships.filter((m) => bodies.includes(m.body_id)))
     await q(`insert into memberships (person_id, body_id, role, status, source) values ($1,$2,$3,$4,$5)`,
-      [pid, m.body_id, m.role || null, m.status === "pending" ? "pending" : "active", `added by ${u.name} ${new Date().toISOString().slice(0, 10)}`]);
+      [pid, m.body_id, m.role || null, m.status === "pending" || (m.body_id === "volunteers" && !done?.profile_completed_at) ? "pending" : "active", `added by ${u.name} ${new Date().toISOString().slice(0, 10)}`]);
   // skills must come from the list unless deliberately added as new
   const norm = (v) => String(v || "").trim().toLowerCase().replace(/[\s_]+/g, "-").slice(0, 60);
   const known = new Set((await q(`select skill from skill_vocabulary`)).map((r) => r.skill));

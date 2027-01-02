@@ -100,7 +100,21 @@ assert.ok(piP.body.tasks.every((t) => t.assignee_id === "strah_h"));
 const sTask = piP.body.tasks[0];
 assert.equal((await w(stroud0, { table: "tasks", op: "update", id: sTask.id, patch: { status: "done" } })).code, 403, "admin who isn't PI or assignee");
 assert.equal((await w(stroud0, { table: "tasks", op: "update", id: sTask.id, patch: { assignee_id: "hoffer_b" } })).code, 200, "admin can still delegate");
+assert.equal((await w(ben, { table: "tasks", op: "update", id: sTask.id, patch: { assignment: "accepted" } })).code, 200);
 assert.equal((await w(ben, { table: "tasks", op: "update", id: sTask.id, patch: { status: "in_progress" } })).body.status, "in_progress", "assignee");
+// assignment: a new assignee must accept; they can decline, which unassigns and tells the PI
+const acc = piP.body.tasks[1];
+const reas = await w(ben, { table: "tasks", op: "update", id: acc.id, patch: { assignee_id: "elin_j" } });
+assert.equal(reas.body.assignment, "pending");
+assert.equal((await w(jett, { table: "tasks", op: "update", id: acc.id, patch: { status: "done" } })).code, 403, "must accept before working it");
+assert.equal((await w(jett, { table: "tasks", op: "update", id: acc.id, patch: { assignment: "accepted" } })).body.assignment, "accepted");
+assert.equal((await w(jett, { table: "tasks", op: "update", id: acc.id, patch: { status: "in_progress" } })).code, 200);
+const dec = piP.body.tasks[2];
+await w(ben, { table: "tasks", op: "update", id: dec.id, patch: { assignee_id: "elin_j" } });
+const decr = await w(jett, { table: "tasks", op: "update", id: dec.id, patch: { assignment: "declined", reason: "No time this month" } });
+assert.equal(decr.body.assignee_id, null); assert.equal(decr.body.declined_by, "elin_j");
+assert.ok((await call(data, { cookie: ben })).body.tables.messages !== undefined);
+assert.equal((await w(ben, { table: "tasks", op: "update", id: dec.id, patch: { assignee_id: "hoffer_b" } })).body.assignment, "accepted", "self-assign is accepted");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;
