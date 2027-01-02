@@ -32,6 +32,19 @@ const RULES = {
     insert: (u) => can(u, "skill.add") && {},
     update: (u) => can(u, "people.edit") && ["description"],
   },
+  suggestions: {
+    cols: ["kind", "title", "body", "status", "decision_note", "project_id"],
+    insert: (u, row) => row.title?.trim() && ["research", "operations"].includes(row.kind) && { author_id: u.id, status: "open", decision_note: null, project_id: null },
+    // the author can edit while it's open; admins record the board's decision
+    update: (u, old) => isAdmin(u) ? ["kind", "title", "body", "status", "decision_note", "project_id"] : old.author_id === u.id && old.status === "open" && ["kind", "title", "body"],
+    remove: (u) => isAdmin(u),
+  },
+  suggestion_comments: {
+    cols: ["suggestion_id", "body"],
+    insert: (u, row) => row.suggestion_id && row.body?.trim() && { author_id: u.id },
+    update: () => false,
+    remove: (u) => isAdmin(u),
+  },
   messages: {
     cols: ["recipient_id", "body"],
     insert: (u, row) => row.recipient_id && row.body?.trim() && { sender_id: u.id },

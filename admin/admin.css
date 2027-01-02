@@ -144,3 +144,11 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .ptasks { margin-top: 8px; }
 .ptasks > summary { cursor: pointer; font: 13px var(--sans); color: var(--ink-soft); padding: 4px 0; }
 .ptasks[open] > summary { margin-bottom: 4px; }
+
+.sgc { padding: 6px 0; border-top: 1px dashed var(--rule); }
+.sgc-form { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 6px; align-items: end; }
+.sgc-form textarea { font: 14px var(--sans); }
+.sg-decide { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.sg-decide select, .sg-decide input { font: 13px var(--sans); padding: 3px 6px; width: auto; }
+.sg-decide input { flex: 1; min-width: 180px; }
+#sg-form select { font-size: 15px; }

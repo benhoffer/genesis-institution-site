@@ -115,6 +115,15 @@ const decr = await w(jett, { table: "tasks", op: "update", id: dec.id, patch: { 
 assert.equal(decr.body.assignee_id, null); assert.equal(decr.body.declined_by, "elin_j");
 assert.ok((await call(data, { cookie: ben })).body.tables.messages !== undefined);
 assert.equal((await w(ben, { table: "tasks", op: "update", id: dec.id, patch: { assignee_id: "hoffer_b" } })).body.assignment, "accepted", "self-assign is accepted");
+// suggestions: anyone suggests and comments; only admins record the board's decision
+const sg = await w(jett, { table: "suggestions", op: "insert", row: { kind: "research", title: "Study town listservs", status: "adopted" } });
+assert.equal(sg.code, 200); assert.equal(sg.body.status, "open", "volunteer can't self-adopt"); assert.equal(sg.body.author_id, "elin_j");
+assert.equal((await w(ben, { table: "suggestion_comments", op: "insert", row: { suggestion_id: sg.body.id, body: "Good idea" } })).code, 200);
+assert.equal((await w(jett, { table: "suggestions", op: "update", id: sg.body.id, patch: { status: "adopted" } })).code, 403);
+assert.equal((await w(jett, { table: "suggestions", op: "update", id: sg.body.id, patch: { body: "Front Porch Forum" } })).code, 200, "author edits while open");
+assert.equal((await w(stroud0, { table: "suggestions", op: "update", id: sg.body.id, patch: { status: "adopted", decision_note: "Board, 17 Jan" } })).body.status, "adopted");
+assert.equal((await w(jett, { table: "suggestions", op: "update", id: sg.body.id, patch: { body: "x" } })).code, 403, "locked once decided");
+assert.ok((await call(data, { cookie: jett })).body.tables.suggestion_comments.length >= 1);
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;

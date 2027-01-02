@@ -135,3 +135,24 @@ create table workflow_steps (
   after_positions int[], -- steps that must finish first; empty = none
   details text
 );
+
+-- project suggestions: anyone proposes a research or operations project and comments on others';
+-- the board considers open ones at its next meeting and adopts them into the agenda or not
+create table suggestions (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null default 'research',
+  title text not null,
+  body text,
+  author_id text references people(id) on delete set null,
+  status text not null default 'open',   -- open | adopted | not_adopted
+  decision_note text,                    -- the board's reason, meeting date
+  project_id uuid references projects(id) on delete set null,
+  created_at timestamptz default now()
+);
+create table suggestion_comments (
+  id uuid primary key default gen_random_uuid(),
+  suggestion_id uuid references suggestions(id) on delete cascade,
+  author_id text references people(id) on delete set null,
+  body text not null,
+  created_at timestamptz default now()
+);
