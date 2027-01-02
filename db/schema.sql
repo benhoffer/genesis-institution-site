@@ -52,7 +52,8 @@ create table tasks (
   status text not null default 'open',
   due date,
   position int not null default 0,
-  depends_on uuid[] not null default '{}'   -- task ids that must be done first
+  depends_on uuid[] not null default '{}',  -- task ids that must be done first
+  details text                              -- what the task involves, links, notes
 );
 create table announcements (
   id uuid primary key default gen_random_uuid(),
@@ -129,5 +130,6 @@ create table workflow_steps (
   skill text references skill_vocabulary(skill),
   hours_per_week numeric,
   due_offset_days int,  -- days after the project's start
-  after_positions int[] -- steps that must finish first; null = the previous step, '{}' = none
+  after_positions int[], -- steps that must finish first; null = the previous step, '{}' = none
+  details text
 );

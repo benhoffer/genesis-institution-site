@@ -205,17 +205,29 @@ function taskRow(t, showProject) {
   const waiting = deps(t).filter((d) => d.status !== "done");
   const depText = st === "blocked" ? `waiting on ${waiting.map((d) => `#${taskNo(d)}${d.assignee_id ? " (" + nameOf(d.assignee_id) + ")" : ""}`).join(", ")}`
     : deps(t).length ? `after ${deps(t).map((d) => "#" + taskNo(d)).join(", ")}` : "";
+  const STATUSES = ["open", "in_progress", "blocked", "done"];
   const status = canEdit
-    ? `<input data-task="${t.id}" list="dl-taskstatus" value="${esc(label(t.status))}" aria-label="Task status" />`
+    ? `<select data-task="${t.id}" aria-label="Task status">${[...new Set([...STATUSES, t.status])].map((v) => `<option value="${esc(v)}"${v === t.status ? " selected" : ""}>${esc(label(v))}</option>`).join("")}</select>`
     : "";
+  const details = canEdit
+    ? `<details class="tdet"${t.details ? "" : ""}><summary>${t.details ? "Details" : "Add details"}</summary>
+        <textarea data-tdet="${t.id}" rows="3" placeholder="What this involves, links, notes">${esc(t.details || "")}</textarea>
+        <div class="row-end"><span class="muted" data-tdmsg="${t.id}" aria-live="polite"></span><button type="button" class="small" data-tdsave="${t.id}">Save details</button></div></details>`
+    : t.details ? `<details class="tdet"><summary>Details</summary><div class="tdtext">${esc(t.details)}</div></details>` : "";
   const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_id ? nameOf(t.assignee_id) : "unassigned", depText].filter(Boolean).join(" · ");
-  return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div></div>${status}</div>`;
+  return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div>${details}</div>${status}</div>`;
 }
+const rerender = () => tab(location.hash.slice(1) || "home");
 function wireTaskSelects(root) {
   root.querySelectorAll("[data-task]").forEach((s) => (s.onchange = async () => {
-    const v = slug(s.value); if (!v) return;
-    await db.update("tasks", { id: s.dataset.task }, { status: v });
-    S.tasks.find((t) => t.id === s.dataset.task).status = v;
+    const v = s.value; if (!v) return;
+    try { await db.update("tasks", { id: s.dataset.task }, { status: v }); S.tasks.find((t) => t.id === s.dataset.task).status = v; rerender(); }
+    catch (x) { alert("Couldn't change status: " + x.message); }
+  }));
+  root.querySelectorAll("[data-tdsave]").forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.tdsave, v = root.querySelector(`[data-tdet="${id}"]`).value.trim() || null, msg = root.querySelector(`[data-tdmsg="${id}"]`);
+    try { await db.update("tasks", { id }, { details: v }); S.tasks.find((t) => t.id === id).details = v; msg.textContent = "Saved"; }
+    catch (x) { msg.textContent = "Couldn't save: " + x.message; }
   }));
 }
 function renderProjects() {
@@ -338,7 +350,8 @@ function taskForm(pid) {
     <input name="hours" type="number" min="0" step="0.5" placeholder="h/wk" /><input name="weeks" type="number" min="0" placeholder="wks" />
     <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: pick or type" /><datalist id="dl-asg-${pid}"></datalist>
     <input name="after" placeholder="After #" title="Task numbers that must be done first, e.g. 2,3. Blank: the previous task. 0: none." />
-    <button class="small">Add</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
+    <button class="small">Add</button>
+    <textarea name="details" rows="2" placeholder="Details (optional): what this involves, links, notes" style="grid-column:1/-1"></textarea><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
 }
 // committed hours = open tasks assigned to the person
 const committed = (pid) => S.tasks.filter((t) => t.assignee_id === pid && t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);
@@ -373,7 +386,7 @@ async function addTask(e) {
     }
     const position = existing.length ? Math.max(...existing.map((t) => t.position ?? 0)) + 1 : 0;
     const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill, position, depends_on,
-      hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, status: "open" });
+      hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, status: "open", details: f.details.value.trim() || null });
     S.tasks.push(r); renderProjects();
   } catch (x) { err.textContent = "Couldn't add: " + x.message; }
 }

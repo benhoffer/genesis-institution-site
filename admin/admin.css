@@ -123,3 +123,10 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .sk-menu button.new { border-top: 1px dashed var(--rule); color: var(--forest); }
 .sk-none { padding: 6px 10px 2px; font: 12px var(--sans); color: var(--ink-soft); }
 .chip-x em { font-style: normal; font-size: 11px; color: var(--ink-soft); }
+
+.task > div:first-child { flex: 1; min-width: 0; }
+.task select { align-self: flex-start; }
+.tdet { margin-top: 4px; }
+.tdet summary { cursor: pointer; font: 12px var(--sans); color: var(--ink-soft); }
+.tdet textarea { width: 100%; font: 14px var(--sans); margin-top: 4px; }
+.tdtext { white-space: pre-wrap; font-size: 15px; margin-top: 4px; }

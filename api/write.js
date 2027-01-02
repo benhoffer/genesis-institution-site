@@ -15,10 +15,10 @@ const RULES = {
     update: (u) => can(u, "project.edit") && ["name", "kind", "status", "description", "owner_id", "start_date", "end_date"],
   },
   tasks: {
-    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on"],
+    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on", "details"],
     insert: (u) => can(u, "task.create") && {},
-    update: (u, old) => can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on"]
-      : old.assignee_id === u.id && ["status"],
+    update: (u, old) => can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on", "details"]
+      : old.assignee_id === u.id && ["status", "details"],
   },
   skill_vocabulary: {
     cols: ["skill", "description"], key: "skill",
@@ -42,9 +42,9 @@ const RULES = {
     remove: (u) => can(u, "workflow.edit"),
   },
   workflow_steps: {
-    cols: ["template_id", "position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions"],
+    cols: ["template_id", "position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions", "details"],
     insert: (u) => can(u, "workflow.edit") && {},
-    update: (u) => can(u, "workflow.edit") && ["position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions"],
+    update: (u) => can(u, "workflow.edit") && ["position", "description", "skill", "hours_per_week", "due_offset_days", "after_positions", "details"],
     remove: (u) => can(u, "workflow.edit"),
   },
   documents: {
@@ -109,8 +109,8 @@ export async function expandTemplate(project, templateId, defaultAssignee = null
   for (const [i, s] of steps.entries()) {
     const after = s.after_positions == null ? (i > 0 ? [i - 1] : []) : s.after_positions.map((p) => steps.findIndex((x) => x.position === p)).filter((j) => j >= 0 && j < i);
     const due = s.due_offset_days == null ? null : new Date(start.getTime() + s.due_offset_days * 864e5).toISOString().slice(0, 10);
-    const [t] = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status, position, depends_on)
-      values ($1,$2,$3,$4,$5,'open',$6,$7) returning *`, [project.id, s.description, s.skill, s.hours_per_week, due, i, after.map((j) => ids[j])]);
+    const [t] = await q(`insert into tasks (project_id, description, skill, hours_per_week, due, status, position, depends_on, details)
+      values ($1,$2,$3,$4,$5,'open',$6,$7,$8) returning *`, [project.id, s.description, s.skill, s.hours_per_week, due, i, after.map((j) => ids[j]), s.details]);
     if (defaultAssignee) { await q(`update tasks set assignee_id = $1 where id = $2`, [defaultAssignee, t.id]); t.assignee_id = defaultAssignee; }
     ids.push(t.id); tasks.push(t);
   }
@@ -127,8 +127,8 @@ async function saveAsTemplate(templateId, projectId) {
   for (const [i, t] of tasks.entries()) {
     const offset = start && t.due ? Math.round((new Date(t.due) - start) / 864e5) : null;
     const after = (t.depends_on || []).map((d) => idx.get(d)).filter((j) => j != null);
-    const [s] = await q(`insert into workflow_steps (template_id, position, description, skill, hours_per_week, due_offset_days, after_positions)
-      values ($1,$2,$3,$4,$5,$6,$7) returning *`, [templateId, i, t.description, t.skill, t.hours_per_week, offset, after]);
+    const [s] = await q(`insert into workflow_steps (template_id, position, description, skill, hours_per_week, due_offset_days, after_positions, details)
+      values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`, [templateId, i, t.description, t.skill, t.hours_per_week, offset, after, t.details]);
     steps.push(s);
   }
   return steps;

@@ -87,6 +87,11 @@ assert.deepEqual((await runRecurring(new Date("2027-03-02"))).map((m) => m.name)
 assert.equal((await runRecurring(new Date("2028-02-15"))).some((m) => m.name.startsWith("Vermont biennial")), false, "biennial skips 2028");
 const coi = (await call(data, { cookie: ben })).body.tables.tasks.filter((t) => t.description === "Circulate the statement forms");
 assert.ok(coi.length && coi.every((t) => t.assignee_id === "stroud_b"), "default assignee");
+// task details: editors and the assignee can write them; they carry into saved templates
+const dt = gp.body.tasks[0];
+assert.equal((await w(ben, { table: "tasks", op: "update", id: dt.id, patch: { details: "Check the NEH guidelines PDF" } })).code, 200);
+const saved2 = await w(ben, { table: "workflow_templates", op: "insert", row: { name: "NEH grant workflow 2" }, from_project: gp.body.id });
+assert.equal(saved2.body.steps[0].details, "Check the NEH guidelines PDF");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;
