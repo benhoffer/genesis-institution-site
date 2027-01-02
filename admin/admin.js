@@ -175,7 +175,8 @@ function renderHome() {
     S.feedback.find((f) => f.id === b.dataset.fbdone).status = "handled"; renderHome();
   }));
 
-  const mine = S.tasks.filter((t) => t.assignee_id === me.id && t.status !== "done");
+  const live = new Set(S.projects.filter((p) => p.status !== "archived").map((p) => p.id));
+  const mine = S.tasks.filter((t) => t.assignee_id === me.id && t.status !== "done" && live.has(t.project_id));
   const ready = mine.filter((t) => state(t) !== "blocked"), waiting = mine.filter((t) => state(t) === "blocked");
   $("#my-tasks").innerHTML = !mine.length ? `<p class="muted">Nothing assigned.</p>`
     : `${ready.length ? `<h3>Ready now</h3>${ready.map((t) => taskRow(t, true)).join("")}` : ""}${waiting.length ? `<h3 style="margin-top:12px">Waiting on others</h3>${waiting.map((t) => taskRow(t, true)).join("")}` : ""}`;
@@ -199,16 +200,18 @@ function state(t) {
   return t.status === "in_progress" ? "in_progress" : "ready";
 }
 function taskRow(t, showProject) {
-  const canEdit = can("task.edit_any") || t.assignee_id === me.id;
+  const isPI = S.projects.find((p) => p.id === t.project_id)?.owner_id === me.id;
+  const canStatus = t.assignee_id === me.id || isPI;
+  const canEdit = can("task.edit_any") || canStatus;
   const st = state(t);
   const proj = showProject ? ` <span class="muted">· ${esc(S.projects.find((p) => p.id === t.project_id)?.name || "")}</span>` : "";
   const waiting = deps(t).filter((d) => d.status !== "done");
   const depText = st === "blocked" ? `waiting on ${waiting.map((d) => `#${taskNo(d)}${d.assignee_id ? " (" + nameOf(d.assignee_id) + ")" : ""}`).join(", ")}`
     : deps(t).length ? `after ${deps(t).map((d) => "#" + taskNo(d)).join(", ")}` : "";
   const STATUSES = ["open", "in_progress", "blocked", "done"];
-  const status = canEdit
+  const status = canStatus
     ? `<select data-task="${t.id}" aria-label="Task status">${[...new Set([...STATUSES, t.status])].map((v) => `<option value="${esc(v)}"${v === t.status ? " selected" : ""}>${esc(label(v))}</option>`).join("")}</select>`
-    : "";
+    : `<span class="muted tstat">${esc(label(t.status))}</span>`;
   const full = can("task.edit_any");
   const assign = full
     ? `<select data-asg="${t.id}" aria-label="Assignee"><option value="">unassigned</option>${rankFor(t.skill).map(({ p, sk, free }) =>
@@ -250,7 +253,10 @@ function renderProjects() {
   const kinds = ["all", ...new Set(["research", "operations", ...S.projects.map((p) => p.kind)])];
   $("#proj-filters").innerHTML = kinds.map((k) => `<button class="chip${k === projFilter ? " on" : ""}" data-k="${k}">${k}</button>`).join("");
   $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
-  const list = S.projects.filter((p) => projFilter === "all" || p.kind === projFilter);
+  const archived = S.projects.filter((p) => p.status === "archived").length;
+  $("#proj-filters").insertAdjacentHTML("beforeend", archived ? `<button class="chip${projFilter === "archived" ? " on" : ""}" data-k="archived">archived (${archived})</button>` : "");
+  $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
+  const list = S.projects.filter((p) => projFilter === "archived" ? p.status === "archived" : p.status !== "archived" && (projFilter === "all" || p.kind === projFilter));
   $("#proj-list").innerHTML = list.map((p) => {
     const tasks = S.tasks.filter((t) => t.project_id === p.id);
     const hrs = tasks.filter((t) => t.status !== "done").reduce((a, t) => a + (+t.hours_per_week || 0), 0);

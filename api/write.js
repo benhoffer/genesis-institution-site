@@ -17,8 +17,14 @@ const RULES = {
   tasks: {
     cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on", "details"],
     insert: (u) => can(u, "task.create") && {},
-    update: (u, old) => can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "position", "depends_on", "details"]
-      : old.assignee_id === u.id && ["status", "details"],
+    // status: only the project's PI/responsible and the task's assignee; other fields: task.edit_any
+    update: async (u, old) => {
+      const [p] = await q(`select owner_id from projects where id = $1`, [old.project_id]);
+      const mine = old.assignee_id === u.id || (p && p.owner_id === u.id);
+      const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "due", "position", "depends_on", "details"] : mine ? ["details"] : [];
+      if (mine) cols.push("status");
+      return cols.length > 0 && cols;
+    },
   },
   skill_vocabulary: {
     cols: ["skill", "description"], key: "skill",
@@ -83,7 +89,7 @@ export default async function handler(req, res) {
   if (op === "update") {
     const [old] = await q(`select * from ${table} where ${key} = $1`, [id]);
     if (!old) return fail(res, 404, "Not found");
-    const allowed = rule.update(u, old);
+    const allowed = await rule.update(u, old);
     if (!allowed) return fail(res, 403, "You don't have permission to do that");
     const data = pick(patch, allowed);
     if ("read_at" in data) data.read_at = new Date().toISOString();

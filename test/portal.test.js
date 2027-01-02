@@ -96,6 +96,11 @@ assert.equal(saved2.body.steps[0].details, "Check the NEH guidelines PDF");
 const piP = await w(ben, { table: "projects", op: "insert", row: { name: "Second interview", kind: "research", status: "active", owner_id: "strah_h" },
   template_id: d.tables.workflow_templates.find((t) => t.name === "Grant application").id, assign_all: true });
 assert.ok(piP.body.tasks.every((t) => t.assignee_id === "strah_h"));
+// task status: only the project's PI and the assignee (Hunter is PI of "Second interview"; Stroud is an admin but neither)
+const sTask = piP.body.tasks[0];
+assert.equal((await w(stroud0, { table: "tasks", op: "update", id: sTask.id, patch: { status: "done" } })).code, 403, "admin who isn't PI or assignee");
+assert.equal((await w(stroud0, { table: "tasks", op: "update", id: sTask.id, patch: { assignee_id: "hoffer_b" } })).code, 200, "admin can still delegate");
+assert.equal((await w(ben, { table: "tasks", op: "update", id: sTask.id, patch: { status: "in_progress" } })).body.status, "in_progress", "assignee");
 // tasks: admin creates; assignee may change status only
 assert.equal((await w(jett, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "t" } })).code, 403);
 const task = (await w(ben, { table: "tasks", op: "insert", row: { project_id: prop.body.id, description: "Fix footer", assignee_id: "elin_j" } })).body;

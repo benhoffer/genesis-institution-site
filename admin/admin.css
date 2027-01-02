@@ -138,3 +138,5 @@ legend { font: 13px var(--sans); color: var(--ink-soft); padding: 0 4px; }
 .tfields select, .tfields input { font: 13px var(--sans); padding: 3px 6px; max-width: none; width: 100%; }
 .leadrow { display: flex; gap: 10px; align-items: end; margin: 6px 0; }
 .leadrow select { font: 13px var(--sans); padding: 3px 6px; width: auto; }
+
+.tstat { font: 13px var(--sans); white-space: nowrap; }
