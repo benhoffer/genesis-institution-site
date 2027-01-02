@@ -15,7 +15,7 @@ const RULES = {
       if (row.is_template) return can(u, "workflow.edit") && row.name?.trim() && { status: "template", created_by: u.id };
       if (can(u, "project.create")) return { is_template: false, created_by: u.id, ...NO_RECUR };
       // everyone else suggests: it goes to the board, with the suggester as prospective lead
-      return row.name?.trim() && ["research", "operations"].includes(row.kind) &&
+      return row.name?.trim() && ["research", "editorial", "operations"].includes(row.kind) &&
         { status: "suggested", owner_id: u.id, created_by: u.id, is_template: false, start_date: null, end_date: null, ...NO_RECUR };
     },
     update: (u, old) => old.is_template ? can(u, "workflow.edit") && ["name", "kind", "description", "owner_id", ...RECUR]

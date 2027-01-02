@@ -100,7 +100,7 @@
         </div>
         <input id="proj-template" list="dl-templates" placeholder="Start from a workflow template (optional)" aria-describedby="proj-note" />
         <div class="two" data-cap="project.create" hidden>
-          <input id="proj-lead" list="dl-people" placeholder="PI (research) or responsible (operations): you if blank" />
+          <input id="proj-lead" list="dl-people" placeholder="PI (research), editor (editorial) or responsible (operations): you if blank" />
           <label class="inline"><input type="checkbox" id="proj-assignall" /> Assign every task to them</label>
         </div>
         <textarea id="proj-desc" rows="2" placeholder="Description"></textarea>
@@ -113,11 +113,11 @@
     <section id="view-suggestions" class="view" hidden>
       <nav class="subnav"></nav>
       <h2>Project suggestions</h2>
-      <p class="muted">Anyone can suggest a research or operations project and comment on others'. Open suggestions go to the next board meeting, which adopts them into the agenda or not.</p>
+      <p class="muted">Anyone can suggest a research, editorial or operations project and comment on others'. Open suggestions go to the next board meeting, which adopts them into the agenda or not.</p>
       <form id="sg-form" class="card">
         <div class="two">
           <input id="sg-title" placeholder="Your suggestion, in a line" required />
-          <select id="sg-kind" aria-label="Kind"><option value="research">Research</option><option value="operations">Operations</option></select>
+          <select id="sg-kind" aria-label="Kind"><option value="research">Research</option><option value="editorial">Editorial</option><option value="operations">Operations</option></select>
         </div>
         <textarea id="sg-body" rows="3" placeholder="What it is, why it matters, what it would take"></textarea>
         <div class="row-end"><span id="sg-msg" class="muted" aria-live="polite"></span><button type="submit">Add suggestion</button></div>
@@ -167,7 +167,7 @@
     </section>
   </main>
 
-  <datalist id="dl-kind"><option value="research"><option value="operations"></datalist>
+  <datalist id="dl-kind"><option value="research"><option value="editorial"><option value="operations"></datalist>
   <datalist id="dl-templates"></datalist>
   <datalist id="dl-status"><option value="archived"></datalist>
   <datalist id="dl-docstatus"><option value="reference"><option value="to sign"><option value="signed"></datalist>
@@ -220,6 +220,6 @@
   </dialog>
 
   <script>if (["localhost","127.0.0.1"].includes(location.hostname)) document.write('<script src="/admin/demo-data.js"><\/script>')</script>
-  <script type="module" src="/admin/admin.js?v=24"></script>
+  <script type="module" src="/admin/admin.js?v=25"></script>
 </body>
 </html>

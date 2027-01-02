@@ -310,7 +310,7 @@ function wireTaskSelects(root) {
 }
 function renderProjects() {
   const projects = S.projects.filter((p) => !p.is_template && !isSuggestion(p));
-  const kinds = ["all", ...new Set(["research", "operations", ...projects.map((p) => p.kind)])];
+  const kinds = ["all", ...new Set(["research", "editorial", "operations", ...projects.map((p) => p.kind)])];
   $("#proj-filters").innerHTML = kinds.map((k) => `<button class="chip${k === projFilter ? " on" : ""}" data-k="${k}">${k}</button>`).join("");
   $("#proj-filters").querySelectorAll("button").forEach((b) => (b.onclick = () => { projFilter = b.dataset.k; renderProjects(); }));
   const archived = projects.filter((p) => p.status === "archived").length;
@@ -359,7 +359,7 @@ function renderProjects() {
     } catch (x) { alert("Couldn't save: " + x.message); }
   }));
 }
-const leadLabel = (kind) => kind === "research" ? "PI" : kind === "operations" ? "responsible" : "lead";
+const leadLabel = (kind) => kind === "research" ? "PI" : kind === "editorial" ? "editor" : kind === "operations" ? "responsible" : "lead";
 // ---------- suggestions ----------
 // A suggestion is a project with status "suggested". Comments and the board's decision are messages on it.
 // Adopting it makes it a real project ("approved"), with the suggester as prospective PI.
