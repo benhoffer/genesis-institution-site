@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=75" />
+  <link rel="stylesheet" href="style.css?v=76" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=2" />
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2" />
@@ -163,7 +163,46 @@
       <p class="section-label">Support</p>
       <h2>Independent research depends on independent funding.</h2>
       <p>Genesis is funded by individuals and foundations. Gifts by check or bank transfer, payable to Genesis Institute Inc.; to support a program or the first study directly, talk with the Executive Director.</p>
-      <a href="mailto:info@genesisinstitution.org?subject=Supporting%20Genesis" class="btn btn-line">Become a supporter</a>
+      <form class="give" id="give" hidden>
+        <div class="give-freq" role="radiogroup" aria-label="How often">
+          <label><input type="radio" name="freq" value="once" checked /><span>One-time</span></label>
+          <label><input type="radio" name="freq" value="monthly" /><span>Monthly</span></label>
+        </div>
+        <div class="give-amts" role="radiogroup" aria-label="Amount">
+          <label><input type="radio" name="amt" value="25" /><span>$25</span></label>
+          <label><input type="radio" name="amt" value="50" checked /><span>$50</span></label>
+          <label><input type="radio" name="amt" value="100" /><span>$100</span></label>
+          <label><input type="radio" name="amt" value="250" /><span>$250</span></label>
+          <label class="give-other"><span>$</span><input type="number" name="other" min="5" max="10000" step="1" inputmode="numeric" placeholder="Other" aria-label="Other amount in dollars" /></label>
+        </div>
+        <button type="submit" class="btn btn-cream btn-block">Give $50</button>
+        <p class="give-note" role="status" aria-live="polite">Secure checkout by Stripe: card, Apple Pay or Google Pay.</p>
+      </form>
+      <a href="mailto:info@genesisinstitution.org?subject=Supporting%20Genesis" class="btn btn-line" id="give-mail">Become a supporter</a>
+      <script>
+        (function () {
+          var f = document.getElementById('give'), b = f.querySelector('button'), note = f.querySelector('.give-note'), other = f.other;
+          if (/[?&]gift=thanks/.test(location.search)) { f.insertAdjacentHTML('beforebegin', '<p class="give-thanks"><strong>Thank you for your gift.</strong> Stripe has emailed your receipt.</p>'); }
+          fetch('/api/donate').then(function (r) { return r.json(); }).then(function (j) {
+            if (!j.enabled) return;
+            f.hidden = false; document.getElementById('give-mail').hidden = true;
+          }).catch(function () {});
+          function amount() { return other.value ? Math.round(+other.value) : +(f.querySelector('[name=amt]:checked') || {}).value || 0; }
+          function label() { var a = amount(), m = f.querySelector('[name=freq]:checked').value === 'monthly'; b.textContent = a ? 'Give $' + a.toLocaleString('en-US') + (m ? ' a month' : '') : 'Give'; }
+          f.addEventListener('change', function (e) { if (e.target.name === 'amt') other.value = ''; label(); });
+          other.addEventListener('input', function () { if (other.value) f.querySelectorAll('[name=amt]').forEach(function (r) { r.checked = false; }); label(); });
+          f.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var a = amount();
+            if (a < 5 || a > 10000) { note.textContent = 'Give between $5 and $10,000. For larger gifts, email info@genesisinstitution.org.'; return; }
+            b.disabled = true; note.textContent = 'Opening secure checkout…';
+            fetch('/api/donate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: a, frequency: f.querySelector('[name=freq]:checked').value }) })
+              .then(function (r) { return r.json(); })
+              .then(function (j) { if (j.url) location.href = j.url; else throw new Error(j.error); })
+              .catch(function (x) { note.textContent = (x && x.message) || 'Something went wrong. Email info@genesisinstitution.org.'; b.disabled = false; });
+          });
+        })();
+      </script>
     </div>
     <div id="briefings" class="briefings">
       <p class="section-label">Briefings</p>

@@ -63,6 +63,7 @@ create table tasks (
   skill text references skill_vocabulary(skill),
   hours_per_week numeric, weeks int,
   assignee_id text references people(id),
+  assignee_body text references bodies(id) on delete set null,  -- or a whole group (e.g. the board, at a meeting)
   status text not null default 'open',
   due date,
   due_offset_days int,                      -- template tasks: days after the project's start

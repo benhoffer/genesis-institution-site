@@ -39,12 +39,12 @@ export const isAdmin = (user) => ["owner", "admin"].includes(user?.access_level)
 export const isOwner = (user) => user?.access_level === "owner";
 export const can = (user, action) => action === "people.edit" ? isOwner(user) : isAdmin(user) || !!user?.caps?.has(action);
 
-// What the signed-in person can see. core: active board or staff (sees workflow templates);
+// What the signed-in person can see. core: staff access and up (sees workflow templates, like paperwork);
 // all: admins, active board members and project.view_all holders (see every project).
-const inBodies = async (u, bodies) => (await q(`select 1 from memberships where person_id = $1 and body_id = any($2::text[]) and status = 'active'`, [u.id, bodies])).length > 0;
+export const inBodies = async (u, bodies) => (await q(`select 1 from memberships where person_id = $1 and body_id = any($2::text[]) and status = 'active'`, [u.id, bodies])).length > 0;
 export async function scope(u) {
   const admin = isAdmin(u);
-  return { admin, core: admin || (await inBodies(u, ["board", "staff"])), all: admin || u.caps.has("project.view_all") || (await inBodies(u, ["board"])) };
+  return { admin, core: admin || u.access_level === "staff", all: admin || u.caps.has("project.view_all") || (await inBodies(u, ["board"])) };
 }
 // paperwork: staff and up (document.view), plus anyone asked to sign a given document
 export const canSeeDoc = (u, d) => can(u, "document.view") || (d.signer_ids || []).includes(u.id);
@@ -54,7 +54,8 @@ export async function canSeeProject(u, p, sc) {
   sc ||= await scope(u);
   if (p.is_template) return sc.core;
   if (sc.all || SUGGESTION.includes(p.status) || p.owner_id === u.id) return true;
-  return (await q(`select 1 from tasks where project_id = $1 and assignee_id = $2`, [p.id, u.id])).length > 0;
+  return (await q(`select 1 from tasks t where t.project_id = $1 and (t.assignee_id = $2
+    or t.assignee_body in (select body_id from memberships where person_id = $2 and status = 'active'))`, [p.id, u.id])).length > 0;
 }
 
 export async function requireUser(req, res) {

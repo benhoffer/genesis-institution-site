@@ -1,7 +1,7 @@
 // POST {table, op: "insert"|"update"|"delete", row | id+patch}: every write goes through here.
 // The rules below are the permission model; keep them in step with the capabilities table.
 // Three tables: projects (groups of tasks; templates and suggestions are projects too), tasks, messages.
-import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION, notify, nameOf } from "./_lib.js";
+import { q, requireUser, can, isAdmin, fail, canSeeProject, SUGGESTION, notify, nameOf, inBodies } from "./_lib.js";
 
 const projectOf = async (id) => (id ? (await q(`select * from projects where id = $1`, [id]))[0] : null);
 const RECUR = ["repeat_years", "anchor_year", "due_month", "due_day", "lead_days"];
@@ -24,19 +24,20 @@ const RULES = {
     remove: (u, old) => old.is_template ? can(u, "workflow.edit") : SUGGESTION.includes(old.status) && isAdmin(u),
   },
   tasks: {
-    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "status", "due", "due_offset_days", "position", "depends_on", "details"],
+    cols: ["project_id", "description", "skill", "hours_per_week", "weeks", "assignee_id", "assignee_body", "status", "due", "due_offset_days", "position", "depends_on", "details"],
     insert: async (u, row) => {
       const p = await projectOf(row.project_id);
       if (!p) return false;
       return p.is_template ? can(u, "workflow.edit") && { assignee_id: null, status: "open", due: null } : can(u, "task.create") && { due_offset_days: null };
     },
-    // status: only the project's PI/responsible and the task's assignee; other fields: task.edit_any
+    // status: only the project's PI/responsible, the task's assignee, or (for a group task) the group's members; other fields: task.edit_any
     update: async (u, old) => {
       const p = await projectOf(old.project_id);
-      if (p?.is_template) return can(u, "workflow.edit") && ["description", "skill", "hours_per_week", "due_offset_days", "position", "depends_on", "details"];
+      if (p?.is_template) return can(u, "workflow.edit") && ["description", "skill", "hours_per_week", "due_offset_days", "position", "depends_on", "details", "assignee_body"];
       const pi = p && p.owner_id === u.id, assignee = old.assignee_id === u.id;
-      const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "due", "position", "depends_on", "details"] : pi || assignee ? ["details"] : [];
-      if (pi || (assignee && old.assignment !== "pending")) cols.push("status");
+      const group = !!old.assignee_body && (await inBodies(u, [old.assignee_body]));
+      const cols = can(u, "task.edit_any") ? ["description", "skill", "hours_per_week", "weeks", "assignee_id", "assignee_body", "due", "position", "depends_on", "details"] : pi || assignee || group ? ["details"] : [];
+      if (pi || group || (assignee && old.assignment !== "pending")) cols.push("status");
       if (assignee) cols.push("assignment");
       return cols.length > 0 && cols;
     },
@@ -95,7 +96,10 @@ export default async function handler(req, res) {
     const forced = await rule.insert(u, data);
     if (!forced) return fail(res, 403, "You don't have permission to do that");
     Object.assign(data, forced);
-    if (table === "tasks") data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;
+    if (table === "tasks") {
+      if (data.assignee_body) data.assignee_id = null;   // a task goes to a person or a group, not both
+      data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;
+    }
     // a project started from a template, or saved as one: check the source before writing anything
     const srcId = table !== "projects" ? null : data.is_template ? req.body.from_project : data.status === "suggested" ? null : req.body.template_id;
     const from = await projectOf(srcId);
@@ -115,6 +119,10 @@ export default async function handler(req, res) {
     const data = pick(patch, allowed);
     if ("read_at" in data) data.read_at = new Date().toISOString();
     if (table === "tasks") {
+      // a person or a group, not both; a group task has no accept step
+      if (data.assignee_body) data.assignee_id = null;
+      else if (data.assignee_id) data.assignee_body = null;
+      if (data.assignee_body && old.assignee_id) Object.assign(data, { assignment: null, declined_by: null });
       // a new assignee has to accept; assigning yourself counts as accepting
       if ("assignee_id" in data && data.assignee_id !== old.assignee_id) {
         data.assignment = data.assignee_id ? (data.assignee_id === u.id ? "accepted" : "pending") : null;
@@ -171,7 +179,8 @@ async function notifyInsert(u, table, r) {
 }
 async function notifyInsert1(u, table, r) {
   if (table === "tasks" && r.assignee_id && r.assignee_id !== u.id) return notifyTasks(u.name, r.assignee_id, [r]);
-  if (table === "projects" && r.tasks?.length && r.tasks[0].assignee_id && r.tasks[0].assignee_id !== u.id) return notifyTasks(u.name, r.tasks[0].assignee_id, r.tasks);
+  const given = (r.tasks || []).filter((t) => t.assignee_id && t.assignee_id !== u.id);
+  if (table === "projects" && given.length) return notifyTasks(u.name, given[0].assignee_id, given);
   if (table === "messages" && r.kind === "note") return notifyNote(r);
 }
 export async function notifyNote(m) {
@@ -197,8 +206,9 @@ export async function copyTasks(from, to, { assignee = null, actorId = null } = 
     const offset = to.is_template ? (fromStart != null && t.due ? Math.round((day(t.due) - fromStart) / 864e5) : t.due_offset_days) : null;
     const due = !to.is_template && t.due_offset_days != null ? new Date(start + t.due_offset_days * 864e5).toISOString().slice(0, 10) : null;
     const who = to.is_template ? null : assignee, asg = who ? (who === actorId ? "accepted" : "pending") : null;
-    const [n] = await q(`insert into tasks (project_id, description, skill, hours_per_week, status, position, details, due, due_offset_days, assignee_id, assignment)
-      values ($1,$2,$3,$4,'open',$5,$6,$7,$8,$9,$10) returning *`, [to.id, t.description, t.skill, t.hours_per_week, i, t.details, due, offset, who, asg]);
+    const grp = t.assignee_body || null;   // group steps (e.g. board review) stay with the group
+    const [n] = await q(`insert into tasks (project_id, description, skill, hours_per_week, status, position, details, due, due_offset_days, assignee_id, assignment, assignee_body)
+      values ($1,$2,$3,$4,'open',$5,$6,$7,$8,$9,$10,$11) returning *`, [to.id, t.description, t.skill, t.hours_per_week, i, t.details, due, offset, grp ? null : who, grp ? null : asg, grp]);
     ids.set(t.id, n.id); out.push([t, n]);
   }
   for (const [t, n] of out) {

@@ -37,7 +37,7 @@ function demoDb(seed) {
           const n = { id: uid(), project_id: r.id, description: x.description, skill: x.skill, hours_per_week: x.hours_per_week, status: "open", position: i, details: x.details || null,
             due: !r.is_template && x.due_offset_days != null ? new Date(start + x.due_offset_days * 864e5).toISOString().slice(0, 10) : null,
             due_offset_days: r.is_template ? (fromStart != null && x.due ? Math.round((new Date(x.due) - fromStart) / 864e5) : x.due_offset_days) : null,
-            assignee_id: !r.is_template && extra.assign_all ? r.owner_id : null, depends_on: [] };
+            assignee_id: !r.is_template && extra.assign_all && !x.assignee_body ? r.owner_id : null, assignee_body: x.assignee_body || null, depends_on: [] };
           n.assignment = n.assignee_id ? (n.assignee_id === me.id ? "accepted" : "pending") : null;
           ids.set(x.id, n.id); T.tasks.push(n); return n;
         });
@@ -48,7 +48,9 @@ function demoDb(seed) {
     remove: async (t, id) => { T[t] = (T[t] || []).filter((r) => r.id !== id); if (t === "tasks") T.tasks.forEach((x) => (x.depends_on = (x.depends_on || []).filter((d) => d !== id))); },
     update: async (t, m, patch) => {
       (T[t] || []).filter((r) => match(r, m)).forEach((r) => {
-        if (t === "tasks" && "assignee_id" in patch && patch.assignee_id !== r.assignee_id) patch = { ...patch, assignment: patch.assignee_id ? "pending" : null, declined_by: null };
+        if (t === "tasks" && patch.assignee_body) patch = { ...patch, assignee_id: null, assignment: null, declined_by: null };
+        else if (t === "tasks" && patch.assignee_id) patch = { ...patch, assignee_body: null };
+        if (t === "tasks" && "assignee_id" in patch && patch.assignee_id && patch.assignee_id !== r.assignee_id) patch = { ...patch, assignment: patch.assignee_id === me.id ? "accepted" : "pending", declined_by: null };
         if (t === "tasks" && patch.assignment === "declined") patch = { assignment: null, assignee_id: null, declined_by: r.assignee_id };
         Object.assign(r, patch);
       });
@@ -123,7 +125,6 @@ async function boot() {
   if (sess.me.caps) S.capabilities = [...S.capabilities, ...sess.me.caps.map((action) => ({ level: me.access_level, action }))];
   whoBar(me.name + (db.demo ? " (demo)" : ""));
   document.querySelectorAll("[data-cap]").forEach((e) => (e.hidden = !can(e.dataset.cap)));
-  $("#tab-paperwork").hidden = !seesPaperwork();
   fillLists();
   $("#tabs").hidden = false; $("#fb-open").hidden = false;
   tab(profileDone() ? (location.hash.slice(1) || "home") : "profile");
@@ -136,14 +137,14 @@ function whoBar(label) {
   $("#signout").onclick = () => db.signOut();
 }
 function tab(name) {
-  if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "profile"].includes(name) || (name === "workflows" && !can("workflow.edit")) || (name === "paperwork" && !seesPaperwork())) name = "home";
+  if (!["home", "projects", "suggestions", "workflows", "people", "paperwork", "profile"].includes(name) || (name === "workflows" && !staffUp()) || (name === "paperwork" && !seesPaperwork())) name = "home";
   location.hash = name;
-  const top = ["suggestions", "workflows"].includes(name) ? "projects" : name;
+  const top = ["suggestions", "workflows", "paperwork"].includes(name) ? "projects" : name;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === top));
-  // Projects has three parts: the projects, suggestions, and (admins) workflow templates
+  // Work: projects, suggestions, and (staff and up) workflow templates and paperwork
   document.querySelectorAll(".subnav").forEach((n) => {
     const open = S.projects.filter((p) => p.status === "suggested").length;
-    const parts = [["projects", "Projects"], ["suggestions", `Suggestions${open ? ` (${open} open)` : ""}`], ...(can("workflow.edit") ? [["workflows", "Workflows"]] : [])];
+    const parts = [["projects", "Projects"], ["suggestions", `Suggestions${open ? ` (${open} open)` : ""}`], ...(staffUp() ? [["workflows", "Workflows"]] : []), ...(seesPaperwork() ? [["paperwork", "Paperwork"]] : [])];
     n.innerHTML = parts.map(([k, l]) => `<button class="chip${k === name ? " on" : ""}" data-sub="${k}">${l}</button>`).join("");
     n.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => tab(b.dataset.sub)));
   });
@@ -153,6 +154,7 @@ function tab(name) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 // tiered permissions: admins can do everything; other tiers get what `capabilities` lists
 const isAdmin = () => ["owner", "admin"].includes(me?.access_level);
+const staffUp = () => isAdmin() || me?.access_level === "staff";   // sees workflow templates and paperwork
 const can = (act) => act === "people.edit" ? me?.access_level === "owner" : isAdmin() || S.capabilities.some((c) => c.level === me?.access_level && c.action === act);
 // two primitives, people and tasks. A project groups tasks; a template is a project marked is_template;
 // a suggestion is a project the board hasn't taken up yet. Every communication is a message, told apart by kind.
@@ -173,6 +175,9 @@ function fillLists() {
 const byName = (n) => S.people.find((p) => p.name.toLowerCase() === n.trim().toLowerCase());
 const person = (id) => S.people.find((p) => p.id === id);
 const nameOf = (id) => person(id)?.name || "—";
+const bodyName = (id) => S.bodies.find((b) => b.id === id)?.name || id;
+const myBodies = () => S.memberships.filter((m) => m.person_id === me.id && m.status === "active").map((m) => m.body_id);
+const whoFor = (t) => t.assignee_body ? bodyName(t.assignee_body) : t.assignee_id ? nameOf(t.assignee_id) : null;
 
 // ---------- login ----------
 $("#login-form").onsubmit = async (e) => {
@@ -210,7 +215,11 @@ function renderHome() {
   $("#my-tasks").innerHTML = !all.length ? `<p class="muted">Nothing assigned.</p>`
     : !asks.length && !ready.length && later ? `<p class="muted">Nothing to do right now. ${later} task${later > 1 ? "s" : ""} will appear here once what they wait on is done.</p>`
     : `${asks.length ? `<h3>Asked of you: accept or decline</h3>${asks.map((t) => taskRow(t, true)).join("")}` : ""}${ready.length ? `<h3>Ready now</h3>${ready.map((t) => taskRow(t, true)).join("")}` : ""}${later ? `<p class="muted" style="margin-top:8px">${later} more task${later > 1 ? "s" : ""} will appear here once what they wait on is done.</p>` : ""}`;
-  wireTaskSelects($("#my-tasks"));
+  // tasks for a group you're in (e.g. board approvals, taken at a meeting)
+  const groups = myBodies(), gt = S.tasks.filter((t) => t.assignee_body && groups.includes(t.assignee_body) && t.status !== "done" && live.has(t.project_id));
+  $("#group-tasks").innerHTML = gt.length ? groups.filter((b) => gt.some((t) => t.assignee_body === b))
+    .map((b) => `<h3>${esc(bodyName(b))}</h3>${gt.filter((t) => t.assignee_body === b).map((t) => taskRow(t, true)).join("")}`).join("") : "";
+  wireTaskSelects($("#my-tasks")); wireTaskSelects($("#group-tasks"));
 }
 
 $("#ann-form").onsubmit = async (e) => {
@@ -234,12 +243,12 @@ function state(t) {
 function taskRow(t, showProject) {
   const isPI = S.projects.find((p) => p.id === t.project_id)?.owner_id === me.id;
   const asked = t.assignee_id === me.id && t.assignment === "pending";
-  const canStatus = (t.assignee_id === me.id && !asked) || isPI;
+  const canStatus = (t.assignee_id === me.id && !asked) || isPI || (t.assignee_body && myBodies().includes(t.assignee_body));
   const canEdit = can("task.edit_any") || canStatus;
   const st = state(t);
   const proj = showProject ? ` <span class="muted">· ${esc(S.projects.find((p) => p.id === t.project_id)?.name || "")}</span>` : "";
   const waiting = deps(t).filter((d) => d.status !== "done");
-  const depText = st === "blocked" ? `waiting on ${waiting.map((d) => `#${taskNo(d)}${d.assignee_id ? " (" + nameOf(d.assignee_id) + ")" : ""}`).join(", ")}`
+  const depText = st === "blocked" ? `waiting on ${waiting.map((d) => `#${taskNo(d)}${whoFor(d) ? " (" + whoFor(d) + ")" : ""}`).join(", ")}`
     : deps(t).length ? `after ${deps(t).map((d) => "#" + taskNo(d)).join(", ")}` : "";
   const STATUSES = ["open", "in_progress", "blocked", "done"];
   const status = canStatus
@@ -247,8 +256,9 @@ function taskRow(t, showProject) {
     : `<span class="muted tstat">${esc(label(t.status))}</span>`;
   const full = can("task.edit_any");
   const assign = full
-    ? `<select data-asg="${t.id}" aria-label="Assignee"><option value="">unassigned</option>${rankFor(t.skill).map(({ p, sk, free }) =>
-        `<option value="${p.id}"${p.id === t.assignee_id ? " selected" : ""}>${esc(p.name)}${sk ? ` · ${t.skill}${sk.level ? " " + sk.level : ""}` : ""}${free != null ? ` · ${free}h free` : ""}</option>`).join("")}</select>`
+    ? `<select data-asg="${t.id}" aria-label="Assignee"><option value="">unassigned</option><optgroup label="Group">${S.bodies.map((b) =>
+        `<option value="body:${b.id}"${b.id === t.assignee_body ? " selected" : ""}>${esc(b.name)}</option>`).join("")}</optgroup><optgroup label="Person">${rankFor(t.skill).map(({ p, sk, free }) =>
+        `<option value="${p.id}"${p.id === t.assignee_id ? " selected" : ""}>${esc(p.name)}${sk ? ` · ${t.skill}${sk.level ? " " + sk.level : ""}` : ""}${free != null ? ` · ${free}h free` : ""}</option>`).join("")}</optgroup></select>`
     : "";
   const fields = full ? `<div class="tfields">
         <label>Skill<select data-tskill="${t.id}"><option value="">none</option>${S.skill_vocabulary.map((v) => `<option${v.skill === t.skill ? " selected" : ""}>${esc(v.skill)}</option>`).join("")}</select></label>
@@ -259,7 +269,7 @@ function taskRow(t, showProject) {
         <textarea data-tdet="${t.id}" rows="3" placeholder="Details: what this involves, links, notes">${esc(t.details || "")}</textarea>
         <div class="row-end"><span class="muted" data-tdmsg="${t.id}" aria-live="polite"></span><button type="button" class="small" data-tdsave="${t.id}">Save</button></div></details>`
     : t.details ? `<details class="tdet"><summary>Details</summary><div class="tdtext">${esc(t.details)}</div></details>` : "";
-  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_id ? nameOf(t.assignee_id) + (t.assignment === "pending" ? " (hasn't accepted yet)" : "") : t.declined_by ? `unassigned: ${nameOf(t.declined_by)} declined` : "unassigned", depText].filter(Boolean).join(" · ");
+  const meta = [t.skill, t.hours_per_week && `${t.hours_per_week} h/wk`, t.weeks && `${t.weeks} wk`, t.due && `due ${fmt(t.due + "T12:00")}`, t.assignee_body ? bodyName(t.assignee_body) : t.assignee_id ? nameOf(t.assignee_id) + (t.assignment === "pending" ? " (hasn't accepted yet)" : "") : t.declined_by ? `unassigned: ${nameOf(t.declined_by)} declined` : "unassigned", depText].filter(Boolean).join(" · ");
   return `<div class="task ${st}"><div><span class="n">#${taskNo(t)}</span> ${esc(t.description)}${proj} <span class="pill ${st}">${label(st)}</span><div class="muted">${esc(meta)}</div>${details}</div><div class="tctl">${asked ? `<button class="small" data-accept="${t.id}">Accept</button><button class="small ghost" data-decline="${t.id}">Decline</button>` : ""}${assign}${status}</div></div>`;
 }
 const rerender = () => tab(location.hash.slice(1) || "home");
@@ -288,8 +298,13 @@ function wireTaskSelects(root) {
     } catch (x) { alert("Couldn't decline: " + x.message); }
   }));
   root.querySelectorAll("[data-asg]").forEach((s) => (s.onchange = async () => {
-    const v = s.value || null;
-    try { await db.update("tasks", { id: s.dataset.asg }, { assignee_id: v }); Object.assign(S.tasks.find((t) => t.id === s.dataset.asg), { assignee_id: v, assignment: v ? (v === me.id ? "accepted" : "pending") : null, declined_by: null }); rerender(); }
+    const v = s.value || null, body = v?.startsWith("body:") ? v.slice(5) : null;
+    const patch = body ? { assignee_body: body } : { assignee_id: v, assignee_body: null };
+    try {
+      await db.update("tasks", { id: s.dataset.asg }, patch);
+      Object.assign(S.tasks.find((t) => t.id === s.dataset.asg), body ? { assignee_body: body, assignee_id: null, assignment: null, declined_by: null }
+        : { assignee_id: v, assignee_body: null, assignment: v ? (v === me.id ? "accepted" : "pending") : null, declined_by: null }); rerender();
+    }
     catch (x) { alert("Couldn't assign: " + x.message); }
   }));
 }
@@ -312,7 +327,7 @@ function renderProjects() {
       ${p.description ? `<div>${esc(p.description)}</div>` : ""}
       ${can("project.edit") ? `<div class="leadrow"><label>${leadLabel(p.kind) === "PI" ? "PI" : leadLabel(p.kind) === "responsible" ? "Responsible" : "Lead"}
           <select data-lead="${p.id}"><option value="">nobody</option>${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}"${x.id === p.owner_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-          ${p.owner_id && tasks.some((t) => !t.assignee_id && t.status !== "done") ? `<button class="small ghost" data-assignall="${p.id}">Give all unassigned tasks to ${esc(nameOf(p.owner_id))}</button>` : ""}</div>` : ""}
+          ${p.owner_id && tasks.some((t) => !t.assignee_id && !t.assignee_body && t.status !== "done") ? `<button class="small ghost" data-assignall="${p.id}">Give all unassigned tasks to ${esc(nameOf(p.owner_id))}</button>` : ""}</div>` : ""}
       <details class="ptasks" data-pt="${p.id}"${openProj.has(p.id) ? " open" : ""}><summary>${tasks.length ? `Tasks · ${done}/${tasks.length} done${(() => { const r = tasks.filter((t) => state(t) === "ready" || state(t) === "in_progress").length, a = tasks.filter((t) => t.assignment === "pending").length; return (r ? ` · ${r} open` : "") + (a ? ` · ${a} awaiting acceptance` : ""); })()}` : "Tasks · none yet"}</summary>
       <div>${projTasks(p.id).map((t) => taskRow(t)).join("")}</div>
       ${can("task.create") ? taskForm(p.id) : ""}</details>
@@ -328,7 +343,7 @@ function renderProjects() {
   }));
   $("#proj-list").querySelectorAll("[data-assignall]").forEach((b) => (b.onclick = async () => {
     const pr = S.projects.find((x) => x.id === b.dataset.assignall);
-    const todo = S.tasks.filter((t) => t.project_id === pr.id && !t.assignee_id && t.status !== "done");
+    const todo = S.tasks.filter((t) => t.project_id === pr.id && !t.assignee_id && !t.assignee_body && t.status !== "done");
     b.disabled = true;
     try { for (const t of todo) { await db.update("tasks", { id: t.id }, { assignee_id: pr.owner_id }); Object.assign(t, { assignee_id: pr.owner_id, assignment: pr.owner_id === me.id ? "accepted" : "pending" }); } renderProjects(); }
     catch (x) { alert("Couldn't assign: " + x.message); b.disabled = false; }
@@ -414,7 +429,7 @@ $("#sg-copy").onclick = async () => {
 // A template is a project marked is_template; its tasks are the steps, with due dates as days after the start.
 // Recurring templates create a project each cycle, led by the template's lead, who gets its tasks.
 function renderTemplates() {
-  if (!can("workflow.edit")) return;
+  if (!staffUp()) return;
   const tpls = templates().sort((a, b) => a.name.localeCompare(b.name));
   const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   $("#tpl-list").innerHTML = tpls.map((t) => {
@@ -439,6 +454,7 @@ function renderTemplates() {
         <input name="after" placeholder="After step #" title="Steps that must finish first, e.g. 2,3. Blank: no prerequisite." />
         <button class="small">Add step</button><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form></div>`;
   }).join("");
+  if (!can("workflow.edit")) { $("#tpl-list").querySelectorAll("[data-rec], form, [data-rmstep]").forEach((e) => e.remove()); return; }   // staff read; editors edit
   $("#tpl-list").querySelectorAll("[data-rec]").forEach((b) => (b.onclick = () => { const f = $(`[data-recform="${b.dataset.rec}"]`); f.hidden = !f.hidden; }));
   $("#tpl-list").querySelectorAll("form[data-recform]").forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault(); const err = f.querySelector(".field-err"); err.textContent = "";
@@ -488,7 +504,7 @@ function taskForm(pid) {
     <input name="description" placeholder="New task" required />
     <input name="skill" list="dl-skills" placeholder="Skill: pick or type" />
     <input name="hours" type="number" min="0" step="0.5" placeholder="h/wk" /><input name="weeks" type="number" min="0" placeholder="wks" />
-    <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: pick or type" /><datalist id="dl-asg-${pid}"></datalist>
+    <input name="assignee" list="dl-asg-${pid}" placeholder="Assignee: person or group" /><datalist id="dl-asg-${pid}"></datalist>
     <input name="after" placeholder="After #" title="Task numbers that must be done first, e.g. 2,3. Blank: no prerequisite." />
     <button class="small">Add</button>
     <textarea name="details" rows="2" placeholder="Details (optional): what this involves, links, notes" style="grid-column:1/-1"></textarea><span class="field-err" style="grid-column:1/-1" aria-live="polite"></span></form>`;
@@ -506,14 +522,15 @@ function rankFor(skill) {
 function suggest(form) {
   const skill = slug(form.skill.value).replace(/_/g, "-");
   const ranked = rankFor(skill);
-  form.querySelector("datalist").innerHTML = ranked.map(({ p, sk, free }) =>
+  form.querySelector("datalist").innerHTML = S.bodies.map((b) => `<option value="${esc(b.name)}" label="group">`).join("") + ranked.map(({ p, sk, free }) =>
     `<option value="${esc(p.name)}" label="${sk ? "has skill" + (sk.level ? " · level " + sk.level : "") : ""}${free != null ? ` · ${free} h free` : ""}">`).join("");
 }
 async function addTask(e) {
   e.preventDefault(); const f = e.target, err = f.querySelector(".field-err"); err.textContent = "";
   let skill = f.skill.value.trim() ? slug(f.skill.value).replace(/_/g, "-") : null;
-  const who = f.assignee.value.trim() ? byName(f.assignee.value) : null;
-  if (f.assignee.value.trim() && !who) { err.textContent = `"${f.assignee.value}" isn't in the directory. Pick a name from the list.`; return; }
+  const grp = S.bodies.find((b) => b.name.toLowerCase() === f.assignee.value.trim().toLowerCase());
+  const who = f.assignee.value.trim() && !grp ? byName(f.assignee.value) : null;
+  if (f.assignee.value.trim() && !who && !grp) { err.textContent = `"${f.assignee.value}" isn't in the directory. Pick a name or group from the list.`; return; }
   try {
     if (skill && !S.skill_vocabulary.some((v) => v.skill === skill)) {
       if (!can("skill.add")) { err.textContent = `"${skill}" isn't a listed skill. Pick one from the list.`; return; }
@@ -529,7 +546,7 @@ async function addTask(e) {
     }
     const position = existing.length ? Math.max(...existing.map((t) => t.position ?? 0)) + 1 : 0;
     const r = await db.insert("tasks", { project_id: f.dataset.proj, description: f.description.value, skill, position, depends_on,
-      hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, status: "open", details: f.details.value.trim() || null });
+      hours_per_week: f.hours.value ? +f.hours.value : null, weeks: f.weeks.value ? +f.weeks.value : null, assignee_id: who?.id || null, assignee_body: grp?.id || null, status: "open", details: f.details.value.trim() || null });
     S.tasks.push(r); renderProjects();
   } catch (x) { err.textContent = "Couldn't add: " + x.message; }
 }
@@ -819,7 +836,7 @@ $("#note-send").onclick = async (e) => {
 
 // ---------- paperwork ----------
 // staff and up; anyone else only sees documents they're asked to sign (the server filters the list too)
-const seesPaperwork = () => can("document.view") || (S.documents || []).some((d) => (d.signer_ids || []).includes(me.id));
+const seesPaperwork = () => staffUp() || can("document.view") || (S.documents || []).some((d) => (d.signer_ids || []).includes(me.id));
 function renderPaperwork() {
   renderSigners();
   const docs = [...S.documents].sort((a, b) => (b.created_at > a.created_at ? 1 : -1));

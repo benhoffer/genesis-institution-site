@@ -369,3 +369,23 @@ h1 { font-family: var(--display); font-style: italic; font-weight: 400; font-siz
   .subnav .subnav-support { padding: 6px 10px; }
 }
 .subscribe-status { font-family: var(--sans); font-size: 14px; margin-top: 10px; text-align: center; min-height: 1em; }
+
+/* online giving (Stripe Checkout) */
+.give { max-width: 420px; margin: 0 auto; display: grid; gap: 12px; }
+.give[hidden], .btn[hidden] { display: none; }
+.give label { cursor: pointer; }
+.give input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
+.give-freq, .give-amts { display: grid; gap: 8px; }
+.give-freq { grid-template-columns: 1fr 1fr; }
+.give-amts { grid-template-columns: repeat(4, 1fr); }
+.give-freq span, .give-amts label:not(.give-other) > span { display: block; padding: 11px 0; border: 1px solid rgba(236, 228, 210, .55); font: 600 15px var(--sans); }
+.give input:checked + span { background: #ece4d2; color: #a2432a; border-color: #ece4d2; }
+.give input:focus-visible + span, .give-other:focus-within { outline: 2px solid #ece4d2; outline-offset: 2px; }
+.give-other { grid-column: 1 / -1; display: flex; align-items: center; border: 1px solid rgba(236, 228, 210, .55); padding: 0 12px; font: 600 15px var(--sans); }
+.give-other input { flex: 1; background: transparent; border: 0; color: #ece4d2; font: 600 15px var(--sans); padding: 11px 6px; outline: none; }
+.give-other input::placeholder { color: rgba(236, 228, 210, .7); }
+.btn-cream { background: #ece4d2; color: #a2432a; }
+.btn-cream:hover { background: #fff; }
+.btn-cream:disabled { opacity: .7; cursor: wait; }
+.support .give-note { font-size: 13px; margin: 0 auto; opacity: .85; }
+.support .give-thanks { font-size: 16px; }

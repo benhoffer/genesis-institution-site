@@ -67,7 +67,8 @@ await pg.exec(`update memberships set status = 'pending' where person_id = 'elin
 const outsider = (await call(data, { cookie: jett })).body.tables;
 assert.equal(outsider.projects.filter((p) => p.is_template).length, 0, "no templates outside board/staff");
 await pg.exec(`update memberships set status = 'active' where person_id = 'elin_j'`);
-assert.ok((await call(data, { cookie: jett })).body.tables.projects.some((p) => p.is_template), "staff see templates");
+assert.ok(!(await call(data, { cookie: jett })).body.tables.projects.some((p) => p.is_template), "volunteer access doesn't see templates, even on the staff body");
+assert.ok((await call(data, { cookie: stroud0 })).body.tables.projects.some((p) => p.is_template), "admins see templates");
 assert.equal((await w(ben, { table: "projects", op: "insert", row: { name: "Ops: bank signers", kind: "operations", status: "active" } })).body.status, "active", "owner creates projects");
 assert.equal((await w(stroud0, { table: "projects", op: "insert", row: { name: "Ops: D&O", kind: "operations", status: "idea" } })).body.status, "idea", "admin creates projects");
 // templates: a project started from one gets copies of its tasks, dependencies remapped
@@ -99,16 +100,17 @@ await w(ben, { table: "tasks", op: "delete", id: tmp.id });
 assert.deepEqual((await call(data, { cookie: ben })).body.tables.tasks.find((t) => t.id === dep.id).depends_on, []);
 // recurring templates: cron creates each cycle's project once, at the start of its lead window
 let made = await runRecurring(new Date("2027-01-01"));
-assert.deepEqual(made.map((m) => m.name), ["Annual conflict of interest statements 2027"]);
+assert.deepEqual(made.map((m) => m.name).sort(), ["Annual conflict of interest statements 2027", "Vermont biennial report 2027"]);
 assert.equal((await runRecurring(new Date("2027-01-02"))).length, 0, "no duplicates");
 made = await runRecurring(new Date("2027-02-01"));
-assert.deepEqual(made.map((m) => m.name).sort(), ["Funder disclosure 2027", "Vermont biennial report 2027"]);
+assert.deepEqual(made.map((m) => m.name), ["Funder disclosure 2027"]);
 assert.deepEqual((await runRecurring(new Date("2027-03-02"))).map((m) => m.name), ["Form 990 (annual return) 2027"]);
 assert.equal((await runRecurring(new Date("2028-02-15"))).some((m) => m.name.startsWith("Vermont biennial")), false, "biennial skips 2028");
 const all1 = (await call(data, { cookie: ben })).body.tables;
 const coiP = all1.projects.find((p) => p.name === "Annual conflict of interest statements 2027");
 assert.equal(coiP.owner_id, "stroud_b"); assert.equal(coiP.is_template, false);
 const coi = all1.tasks.filter((t) => t.project_id === coiP.id);
+assert.equal(all1.projects.find((p) => p.name === "Vermont biennial report 2027").owner_id, "kane_l", "the Secretary files the biennial report");
 assert.ok(coi.length === 3 && coi.every((t) => t.assignee_id === "stroud_b" && t.due), "template lead gets the tasks, with due dates");
 assert.ok(outbox.some((m) => m.to === "stroud@test" && m.subject === "3 new tasks: Annual conflict of interest statements 2027" && /- /.test(m.text)), "cron emails the responsible person one summary");
 // task details carry into saved templates
@@ -214,6 +216,16 @@ assert.ok((await call(data, { cookie: ben })).body.tables.projects.length >= 17,
 const addison = await addP(ben, { id: "wanner_a", person: { name: "Addison Wanner", email: "addison@test.org", access_level: "member" }, memberships: [{ body_id: "board", role: "Director", status: "active" }], skills: [], invite: true });
 const ac = (await call(verify, { query: { t: new URL(addison.body.invited.devLink).searchParams.get("t") } })).headers["set-cookie"].split(";")[0];
 assert.ok((await call(data, { cookie: ac })).body.tables.projects.length >= 17, "board members see all");
+// group tasks: the board as a whole (e.g. an approval voted at a meeting); board members change its status, no accept step, no email
+const gtask = (await w(ben, { table: "tasks", op: "insert", row: { project_id: piP.body.id, description: "Board approval", assignee_id: "elin_j", assignee_body: "board" } })).body;
+assert.equal(gtask.assignee_id, null); assert.equal(gtask.assignee_body, "board"); assert.equal(gtask.assignment, null);
+assert.equal(outbox.filter((m) => m.subject === "New task: Board approval").length, 0);
+assert.equal((await w(ac, { table: "tasks", op: "update", id: gtask.id, patch: { status: "done" } })).body.status, "done", "a board member records it");
+assert.equal((await w(jett, { table: "tasks", op: "update", id: gtask.id, patch: { status: "open" } })).code, 403, "not in the group");
+const back = (await w(ben, { table: "tasks", op: "update", id: gtask.id, patch: { assignee_id: "elin_j" } })).body;
+assert.equal(back.assignee_body, null); assert.equal(back.assignment, "pending");
+const f990 = all1.projects.find((p) => p.name === "Form 990 (annual return) 2027");
+assert.equal(all1.tasks.find((t) => t.project_id === f990.id && t.description === "Board review").assignee_body, "board", "template group steps carry over");
 // feedback: anyone sends, only admins read others'
 assert.equal((await w(jett, { table: "messages", op: "insert", row: { kind: "feedback", title: "projects", body: "Tabs are confusing", status: "handled" } })).body.status, "new");
 const bm = (await call(data, { cookie: ben })).body.tables.messages.filter((m) => m.kind === "feedback");
